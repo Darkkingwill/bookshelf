@@ -69,6 +69,29 @@ namespace NzbDrone.Core.Test.MusicTests
             author.Name.Should().Be(_fakeAuthor.Name);
         }
 
+        // Audible has no page for many authors, which must not stop their book from being added.
+        [Test]
+        public void should_add_a_provider_author_that_cannot_be_looked_up()
+        {
+            var newAuthor = new Author
+            {
+                Metadata = new AuthorMetadata { ForeignAuthorId = "audible:author:may-cobb", Name = "May Cobb", MetadataSource = "audible" },
+                RootFolderPath = @"C:\Test\Music"
+            };
+
+            Mocker.GetMock<IProvideAuthorInfo>()
+                  .Setup(s => s.GetAuthorInfo("audible:author:may-cobb", false, It.IsAny<string>()))
+                  .Throws(new AuthorNotFoundException("audible:author:may-cobb"));
+
+            GivenValidPath();
+
+            var author = Subject.AddAuthor(newAuthor);
+
+            author.Name.Should().Be("May Cobb");
+            author.Metadata.Value.MetadataSource.Should().Be("audible");
+            author.Path.Should().Be(Path.Combine(newAuthor.RootFolderPath, "May Cobb"));
+        }
+
         [Test]
         public void should_have_proper_path()
         {

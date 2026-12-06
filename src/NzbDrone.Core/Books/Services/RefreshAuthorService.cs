@@ -16,6 +16,7 @@ using NzbDrone.Core.MediaFiles.Commands;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.Providers;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.RootFolders;
 
@@ -277,11 +278,13 @@ namespace NzbDrone.Core.Books
             // name appended) vs Goodreads' plain "Zfinity", or local "Orphan X: A Novel" vs plain
             // "Orphan X". Neither is a real title difference, just a legacy naming convention, so
             // fall back further to a prefix match (one clean title starts with the other) before
-            // giving up and treating it as a new book.
+            // giving up and treating it as a new book. Not for a book added from another provider, whose id isn't an
+            // outdated one: that would turn an added "Dune Messiah" into "Dune".
             if (existingChild == null)
             {
                 existingChild = existingChildren.FirstOrDefault(x => x.CleanTitle == remote.CleanTitle) ??
                     existingChildren.FirstOrDefault(x =>
+                        !ProviderForeignId.IsProviderId(x.ForeignBookId) &&
                         x.CleanTitle.IsNotNullOrWhiteSpace() && remote.CleanTitle.IsNotNullOrWhiteSpace() &&
                         (x.CleanTitle.StartsWith(remote.CleanTitle) || remote.CleanTitle.StartsWith(x.CleanTitle)));
             }

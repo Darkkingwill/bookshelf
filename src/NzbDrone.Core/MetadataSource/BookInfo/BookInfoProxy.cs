@@ -96,6 +96,12 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
         {
             _logger.Debug("Getting Author details GoodreadsId of {0}", foreignAuthorId);
 
+            // A "{provider}:author:{id}" id says itself who can answer for it, whatever source is pinned.
+            if (ProviderForeignId.TryParseAuthor(foreignAuthorId, out var providerKey, out var rawId))
+            {
+                return GetAuthorInfoFromProvider(providerKey, rawId, foreignAuthorId);
+            }
+
             // Only take this branch when the caller explicitly knows which provider this id
             // belongs to (e.g. an author's own pinned MetadataSource). Never guess from the id's
             // shape alone - a bare number is ambiguous between providers (see the incident this
@@ -141,7 +147,8 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
         public Tuple<string, Book, List<AuthorMetadata>> GetBookInfo(string foreignBookId, string metadataSource = null, string editionId = null)
         {
-            if (TryParseProviderForeignId(foreignBookId, out var providerKey, out var rawId))
+            // The legacy REST lookup (PollBook) doesn't understand a "{provider}:{id}" id and 400s on it.
+            if (ProviderForeignId.TryParse(foreignBookId, out var providerKey, out var rawId))
             {
                 return GetBookInfoFromProvider(providerKey, rawId, foreignBookId);
             }
@@ -163,14 +170,5 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 throw;
             }
         }
-
-        // Book/author IDs sourced from a fallback metadata provider are synthesized as
-        // "{providerKey}:{rawId}" (see MapMetadataResultToBook/Author below). The legacy
-        // REST lookup (PollBook) doesn't understand that shape and 400s on it, so route
-        // those back to the provider that produced them instead.
-        private static readonly HashSet<string> KnownProviderKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "googlebooks", "openlibrary", "audible", "hardcover", "rreadingglasses"
-        };
     }
 }

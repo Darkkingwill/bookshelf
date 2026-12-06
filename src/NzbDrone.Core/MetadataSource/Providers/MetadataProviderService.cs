@@ -267,84 +267,17 @@ namespace NzbDrone.Core.MetadataSource.Providers
             return null;
         }
 
+        // An id only means something to the provider that gave it out, so nobody else is asked. Failures are
+        // passed on: "not found" makes a refresh treat the author or book as gone, and a provider that is down
+        // hasn't said that.
         public MetadataAuthorResult GetAuthorInfo(string providerKey, string foreignId)
         {
-            // Try the specified provider first
-            var provider = ResolveProvider(providerKey);
-
-            if (provider != null)
-            {
-                try
-                {
-                    var result = provider.GetAuthorInfo(foreignId);
-                    if (result != null)
-                    {
-                        return result;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Warn(ex, "GetAuthorInfo failed for {0}:{1}", providerKey, foreignId);
-                }
-            }
-
-            // Fall back to other enabled providers
-            foreach (var fallback in GetEnabledProviders().Where(p => p.Key != providerKey))
-            {
-                try
-                {
-                    var result = fallback.GetAuthorInfo(foreignId);
-                    if (result != null)
-                    {
-                        return result;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug(ex, "GetAuthorInfo fallback failed for {0}:{1}", fallback.Key, foreignId);
-                }
-            }
-
-            return null;
+            return ResolveProvider(providerKey)?.GetAuthorInfo(foreignId);
         }
 
         public MetadataBookResult GetBookInfo(string providerKey, string foreignId)
         {
-            var provider = ResolveProvider(providerKey);
-
-            if (provider != null)
-            {
-                try
-                {
-                    var result = provider.GetBookInfo(foreignId);
-                    if (result != null)
-                    {
-                        return result;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Warn(ex, "GetBookInfo failed for {0}:{1}", providerKey, foreignId);
-                }
-            }
-
-            foreach (var fallback in GetEnabledProviders().Where(p => p.Key != providerKey))
-            {
-                try
-                {
-                    var result = fallback.GetBookInfo(foreignId);
-                    if (result != null)
-                    {
-                        return result;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug(ex, "GetBookInfo fallback failed for {0}:{1}", fallback.Key, foreignId);
-                }
-            }
-
-            return null;
+            return ResolveProvider(providerKey)?.GetBookInfo(foreignId);
         }
 
         private List<MetadataSearchResult> SearchWithFallback(
@@ -354,6 +287,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
         {
             var allResults = new List<MetadataSearchResult>();
             var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenTitles = new HashSet<string>();
 
             foreach (var provider in GetEnabledProviders())
             {
@@ -364,6 +298,10 @@ namespace NzbDrone.Core.MetadataSource.Providers
 
                     if (results != null && results.Any())
                     {
+                        // The same book from a second provider is only a second way to add it twice.
+                        results = results.Where(r => !seenTitles.Contains(TitleKey(r))).ToList();
+                        seenTitles.UnionWith(results.Select(TitleKey));
+
                         foreach (var result in results)
                         {
                             result.ProviderKey = provider.Key;
@@ -393,6 +331,11 @@ namespace NzbDrone.Core.MetadataSource.Providers
             }
 
             return allResults;
+        }
+
+        private static string TitleKey(MetadataSearchResult result)
+        {
+            return $"{FuzzyMatcher.Normalize(result.Title)}|{FuzzyMatcher.Normalize(result.Authors?.FirstOrDefault())}";
         }
 
         private IMetadataProvider ResolveProvider(string providerKey)

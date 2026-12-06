@@ -10,12 +10,18 @@ using NzbDrone.Core.Books;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource.Goodreads;
+using NzbDrone.Core.MetadataSource.Providers;
 
 namespace NzbDrone.Core.MetadataSource.BookInfo
 {
     // Searching for new authors and books.
     public partial class BookInfoProxy
     {
+        // Each is a request of its own, and the right book is nearly always among the first few.
+        private const int MaxDirectLookups = 6;
+
+        private static readonly string[] IdPrefixes = { "author:", "work:", "edition:", "isbn:", "asin:" };
+
         public List<object> SearchForNewEntity(string title, string source = null)
         {
             // A pasted Goodreads link is an exact id, so it goes through the id lookup below even when
@@ -41,14 +47,22 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 ? _metadataProviderService.SearchBooks(source, normalized).Select(MapMetadataResultToBook).ToList()
                 : SearchForNewBook(normalized, null, false);
 
+            // Goodreads nearly always finds something. When none of it is what was typed, the book may only be
+            // known to one of the providers, so show what they have as well.
+            if (!isProviderSearch && !isGoodreadsLink && books.Any() && !IdPrefixes.Any(p => normalized.StartsWith(p, StringComparison.OrdinalIgnoreCase)) &&
+                !books.Any(b => ProviderForeignId.IsProviderId(b.ForeignBookId) || MatchesQuery(b, normalized)))
+            {
+                books = books.Concat(SearchProviders(normalized)).DistinctBy(b => b.ForeignBookId).ToList();
+            }
+
             var result = new List<object>();
             var seenAuthorIds = new HashSet<string>();
             foreach (var book in books)
             {
                 var author = book.Author.Value;
 
-                // Provider results each carry their own Author instance, so dedupe by id there.
-                if (isProviderSearch ? seenAuthorIds.Add(author.Metadata.Value.ForeignAuthorId) : !result.Contains(author))
+                // Every book can carry its own Author instance, so dedupe by id.
+                if (seenAuthorIds.Add(author.Metadata.Value.ForeignAuthorId))
                 {
                     result.Add(author);
                 }
@@ -57,6 +71,28 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
 
             return result;
+        }
+
+        // Every word typed is in the title, the author's name or the series.
+        private static bool MatchesQuery(Book book, string query)
+        {
+            var series = book.SeriesLinks?.Value?.Select(x => $"{x.Series?.Value?.Title} {x.Position}") ?? Enumerable.Empty<string>();
+            var text = FuzzyMatcher.Normalize($"{book.Title} {book.Author.Value.Metadata.Value.Name} {string.Join(" ", series)}").Split(' ').ToHashSet();
+
+            return FuzzyMatcher.Normalize(query).Split(' ').All(word => text.Contains(word) || word == "by" || word == "the");
+        }
+
+        private List<Book> SearchProviders(string query)
+        {
+            try
+            {
+                return _metadataProviderService.SearchBooks(query)?.Select(MapMetadataResultToBook).ToList() ?? new List<Book>();
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Multi-provider book search failed for '{0}'", query);
+                return new List<Book>();
+            }
         }
 
         // Goodreads has no general-purpose title search reachable from this client (see
@@ -240,18 +276,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
             // Fall back to multi-provider search
             _logger.Info("Goodreads search returned no results for '{0}', trying metadata providers", title);
-            try
+            var providerResults = SearchProviders(author != null ? $"{title} {author}" : title);
+
+            if (providerResults.Any())
             {
-                var searchQuery = author != null ? $"{title} {author}" : title;
-                var providerResults = _metadataProviderService.SearchBooks(searchQuery);
-                if (providerResults != null && providerResults.Any())
-                {
-                    return providerResults.Select(MapMetadataResultToBook).ToList();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn(ex, "Multi-provider book search failed for '{0}'", title);
+                return providerResults;
             }
 
             return legacyResults ?? new List<Book>();
@@ -316,27 +345,56 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                     return new List<Book>();
                 }
 
-                if (ids.Count == 1)
-                {
-                    return SearchByGoodreadsBookId(ids[0], false);
-                }
-
                 try
                 {
-                    return MapSearchResult(ids);
-                }
-                catch (HttpException ex)
-                {
-                    _logger.Warn(ex);
-                    throw new BookInfoException("Search for '{0}' failed. Unable to communicate with ReadarrAPI, returning status code: {1}.", ex, query, ex.Response.StatusCode);
+                    books = ids.Count == 1 ? SearchByGoodreadsBookId(ids[0], false) : MapSearchResult(ids);
                 }
                 catch (Exception e)
                 {
-                    _logger.Warn(e, "Error mapping search results");
+                    _logger.Warn(e, "The metadata proxy could not supply the books found for '{0}'", query);
+                }
 
-                    return new List<Book>();
+                return books.Any() ? books : GetSearchResultsFromGoodreads(result);
+            }
+        }
+
+        // The proxy can still search when Goodreads blocks it from fetching the books it finds. A search result
+        // names an edition and its work, which is all Goodreads' own API needs.
+        private List<Book> GetSearchResultsFromGoodreads(List<SearchJsonResource> searchResults)
+        {
+            var books = new List<Book>();
+
+            foreach (var result in searchResults.DistinctBy(x => x.WorkId).Take(MaxDirectLookups))
+            {
+                try
+                {
+                    var book = _goodreadsProxy.GetBookInfo(result.BookId.ToString());
+
+                    if (book?.ForeignBookId != result.WorkId.ToString())
+                    {
+                        continue;
+                    }
+
+                    var author = book.AuthorMetadata.Value;
+                    author.MetadataSource = "goodreads";
+
+                    AddDbIds(author.ForeignAuthorId, book, new Dictionary<string, AuthorMetadata> { { author.ForeignAuthorId, author } });
+
+                    books.Add(book);
+                }
+                catch (Exception ex) when (ex is GoodreadsRateLimitedException || ex is GoodreadsApiKeyException)
+                {
+                    // Goodreads won't answer the rest either, and asking again only prolongs a block.
+                    _logger.Warn(ex, "Goodreads refused a direct book lookup");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "Goodreads could not supply book {0}", result.BookId);
                 }
             }
+
+            return books;
         }
 
         private List<Book> SearchByGoodreadsAuthorId(int id)

@@ -8,6 +8,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.ImportLists.Exclusions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.Providers;
 
 namespace NzbDrone.Core.Books
 {
@@ -83,6 +84,12 @@ namespace NzbDrone.Core.Books
                 var author = book.Author.Value;
 
                 author.Metadata.Value.ForeignAuthorId = book.AuthorMetadata.Value.ForeignAuthorId;
+
+                // Not every provider can look an author up, so hand over what the book says about them.
+                if (ProviderForeignId.IsProviderId(author.Metadata.Value.ForeignAuthorId))
+                {
+                    author.Metadata = book.AuthorMetadata.Value;
+                }
 
                 dbAuthor = _addAuthorService.AddAuthor(author, false);
             }

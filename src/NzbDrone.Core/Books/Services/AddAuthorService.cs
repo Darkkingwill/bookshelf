@@ -9,6 +9,7 @@ using NzbDrone.Common.EnsureThat;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.Providers;
 using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser;
 
@@ -103,6 +104,11 @@ namespace NzbDrone.Core.Books
             try
             {
                 author = _authorInfo.GetAuthorInfo(newAuthor.Metadata.Value.ForeignAuthorId, false, newAuthor.Metadata.Value.MetadataSource);
+            }
+            catch (AuthorNotFoundException) when (ProviderForeignId.IsProviderId(newAuthor.Metadata.Value.ForeignAuthorId) && newAuthor.Metadata.Value.Name.IsNotNullOrWhiteSpace())
+            {
+                // A name is all a provider's author needs; the biography and picture are extras.
+                author = new Author { Metadata = newAuthor.Metadata.Value };
             }
             catch (AuthorNotFoundException)
             {
