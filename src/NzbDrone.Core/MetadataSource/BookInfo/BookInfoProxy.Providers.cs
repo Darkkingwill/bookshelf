@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Books;
-using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource.Providers;
 
@@ -122,31 +121,9 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             throw new BookInfoException("Metadata proxy is unavailable and Goodreads could not confirm an edition of work {0}", foreignBookId);
         }
 
-        private bool TryParseProviderForeignId(string foreignId, out string providerKey, out string rawId)
-        {
-            providerKey = null;
-            rawId = null;
-
-            var idx = foreignId?.IndexOf(':') ?? -1;
-            if (idx <= 0)
-            {
-                return false;
-            }
-
-            var prefix = foreignId.Substring(0, idx);
-            if (!KnownProviderKeys.Contains(prefix))
-            {
-                return false;
-            }
-
-            providerKey = prefix;
-            rawId = foreignId.Substring(idx + 1);
-            return true;
-        }
-
         private Tuple<string, Book, List<AuthorMetadata>> GetBookInfoFromProvider(string providerKey, string rawId, string compositeForeignId)
         {
-            var result = _metadataProviderService.GetBookInfo(providerKey, rawId);
+            var result = CallProvider(providerKey, compositeForeignId, () => _metadataProviderService.GetBookInfo(providerKey, rawId));
 
             if (result == null)
             {
@@ -158,79 +135,82 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             // If this author is already in the library (added via a different provider/source
             // originally), reuse their real id instead of a fresh provider-specific one - otherwise
             // this would try to create a colliding duplicate author record for the same person.
-            var existingAuthor = _authorService.FindByName(authorName);
-            var authorForeignId = existingAuthor?.Metadata.Value.ForeignAuthorId
-                ?? result.AuthorForeignId
-                ?? $"{providerKey}:author:{authorName.ToLowerInvariant().Replace(" ", "-")}";
+            var authorMetadata = BookInfoMapper.MapProviderAuthorMetadata(
+                providerKey,
+                _authorService.FindByName(authorName)?.Metadata.Value.ForeignAuthorId ?? ProviderForeignId.ForAuthor(providerKey, result.AuthorForeignId, authorName),
+                authorName);
 
-            var authorMetadata = new AuthorMetadata
-            {
-                ForeignAuthorId = authorForeignId,
-                Name = authorName,
-                SortName = authorName,
-                TitleSlug = authorForeignId.Replace(":", "-"),
-                Status = AuthorStatusType.Continuing,
-                MetadataSource = providerKey,
-                Images = new List<MediaCover.MediaCover>(),
-                Links = new List<Links> { new Links { Url = $"https://www.google.com/search?q={Uri.EscapeDataString(authorName)}", Name = "Google" } }
-            };
+            var edition = result.Editions?.FirstOrDefault() ?? new MetadataEditionResult();
+            var book = BookInfoMapper.MapProviderBook(providerKey, compositeForeignId, result, edition);
 
-            var author = new Author
+            book.Author = NewProviderAuthor(authorMetadata);
+            book.AuthorMetadata = authorMetadata;
+
+            return Tuple.Create(authorMetadata.ForeignAuthorId, book, new List<AuthorMetadata> { authorMetadata });
+        }
+
+        // An author from a provider only ever has the books that were added one by one: no book list is returned,
+        // so a refresh neither fills the library with everything they wrote nor compares it with a partial list.
+        // Each of those books is refreshed by its own id.
+        //
+        // Not being able to look the author up is no reason to treat them as gone either - a refresh deletes an
+        // author without files it is told is gone - so one that is in the library keeps what is known about them.
+        private Author GetAuthorInfoFromProvider(string providerKey, string rawId, string compositeForeignId)
+        {
+            MetadataAuthorResult result = null;
+
+            try
             {
-                CleanName = Parser.Parser.CleanAuthorName(authorName),
-                Metadata = authorMetadata,
+                result = _metadataProviderService.GetAuthorInfo(providerKey, rawId);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Could not look up author {0}", compositeForeignId);
+            }
+
+            AuthorMetadata metadata;
+
+            if (result != null && result.Name.IsNotNullOrWhiteSpace())
+            {
+                metadata = BookInfoMapper.MapProviderAuthorMetadata(providerKey, compositeForeignId, result.Name);
+                metadata.Overview = result.Description;
+
+                if (result.ImageUrl.IsNotNullOrWhiteSpace())
+                {
+                    metadata.Images.Add(new MediaCover.MediaCover { Url = result.ImageUrl, RemoteUrl = result.ImageUrl, CoverType = MediaCover.MediaCoverTypes.Poster });
+                }
+            }
+            else
+            {
+                metadata = _authorService.FindById(compositeForeignId)?.Metadata.Value ?? throw new AuthorNotFoundException(compositeForeignId);
+            }
+
+            return NewProviderAuthor(metadata);
+        }
+
+        private static Author NewProviderAuthor(AuthorMetadata metadata)
+        {
+            return new Author
+            {
+                CleanName = Parser.Parser.CleanAuthorName(metadata.Name),
+                Metadata = metadata,
+                Books = new List<Book>(),
+                Series = new List<Series>(),
                 Monitored = false
             };
+        }
 
-            var editionResults = result.Editions != null && result.Editions.Any()
-                ? result.Editions
-                : new List<MetadataEditionResult> { new MetadataEditionResult { ForeignId = rawId, Title = result.Title, CoverUrl = result.CoverUrl } };
-
-            var editions = editionResults.Select((e, idx) =>
+        // A provider that can't be asked hasn't said the book is gone, so never let that look like "not found".
+        private static T CallProvider<T>(string providerKey, string foreignId, Func<T> call)
+        {
+            try
             {
-                var editionForeignId = idx == 0 ? compositeForeignId : $"{providerKey}:{e.ForeignId ?? rawId}-{idx}";
-                var edition = new Edition
-                {
-                    // The first/primary edition keeps the same id the search result was picked
-                    // by (AddSkyhookData matches on it) - any extras get their own distinct id.
-                    ForeignEditionId = editionForeignId,
-                    TitleSlug = editionForeignId.Replace(":", "-"),
-                    Title = e.Title ?? result.Title ?? "Unknown",
-                    Isbn13 = e.Isbn13,
-                    Asin = e.Asin,
-                    Overview = result.Description,
-                    PageCount = e.PageCount ?? 0,
-                    Publisher = e.Publisher,
-                    Images = new List<MediaCover.MediaCover>(),
-                    Monitored = true
-                };
-
-                var coverUrl = e.CoverUrl ?? result.CoverUrl;
-                if (!string.IsNullOrWhiteSpace(coverUrl))
-                {
-                    edition.Images.Add(new MediaCover.MediaCover
-                    {
-                        CoverType = MediaCover.MediaCoverTypes.Cover,
-                        Url = coverUrl,
-                        RemoteUrl = coverUrl
-                    });
-                }
-
-                return edition;
-            }).ToList();
-
-            var book = new Book
+                return call();
+            }
+            catch (Exception ex) when (ex is not BookInfoException)
             {
-                ForeignBookId = compositeForeignId,
-                TitleSlug = compositeForeignId.Replace(":", "-"),
-                Title = result.Title ?? "Unknown",
-                CleanTitle = Parser.Parser.CleanAuthorName(result.Title ?? "Unknown"),
-                Author = new LazyLoaded<Author>(author),
-                AuthorMetadata = new LazyLoaded<AuthorMetadata>(authorMetadata),
-                Editions = new LazyLoaded<List<Edition>>(editions)
-            };
-
-            return Tuple.Create(authorForeignId, book, new List<AuthorMetadata> { authorMetadata });
+                throw new BookInfoException("{0} could not be reached to look up {1}", ex, providerKey, foreignId);
+            }
         }
 
         // "goodreads-proxy" is an opt-in, per-author variant of the "goodreads" pin. It keeps the same
@@ -300,22 +280,17 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
         private Author MapMetadataResultToAuthor(MetadataSearchResult result)
         {
-            var foreignId = $"{result.ProviderKey}:{result.ForeignId}";
             var name = result.Title ?? "Unknown";
+            var metadata = BookInfoMapper.MapProviderAuthorMetadata(result.ProviderKey, ProviderForeignId.ForAuthor(result.ProviderKey, result.ForeignId, name), name);
 
-            var metadata = new AuthorMetadata
+            metadata.Overview = result.Description ?? string.Empty;
+
+            if (result.Url.IsNotNullOrWhiteSpace())
             {
-                ForeignAuthorId = foreignId,
-                Name = name,
-                SortName = name,
-                TitleSlug = foreignId.Replace(":", "-"),
-                Status = AuthorStatusType.Continuing,
-                Overview = result.Description ?? string.Empty,
-                Images = new List<MediaCover.MediaCover>(),
-                Links = new List<Links> { new Links { Url = $"https://www.google.com/search?q={Uri.EscapeDataString(name)}", Name = "Google" } }
-            };
+                metadata.Links.Add(new Links { Url = result.Url, Name = BookInfoMapper.ProviderLinkName(result.ProviderKey) });
+            }
 
-            if (!string.IsNullOrWhiteSpace(result.CoverUrl))
+            if (result.CoverUrl.IsNotNullOrWhiteSpace())
             {
                 metadata.Images.Add(new MediaCover.MediaCover
                 {
@@ -325,81 +300,40 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 });
             }
 
-            return new Author
-            {
-                CleanName = Parser.Parser.CleanAuthorName(name),
-                Metadata = metadata,
-                Monitored = false
-            };
+            return NewProviderAuthor(metadata);
         }
 
         private Book MapMetadataResultToBook(MetadataSearchResult result)
         {
-            var foreignId = $"{result.ProviderKey}:{result.ForeignId}";
             var authorName = result.Authors?.FirstOrDefault() ?? "Unknown Author";
+            var book = BookInfoMapper.MapProviderSearchResult(result);
 
-            // Reuse the existing author's id if they're already in the library (see
-            // GetBookInfoFromProvider) so search results point at the same author record.
-            var existingAuthor = _authorService.FindByName(authorName);
-            var authorForeignId = existingAuthor?.Metadata.Value.ForeignAuthorId
-                ?? $"{result.ProviderKey}:author:{authorName.ToLowerInvariant().Replace(" ", "-")}";
+            // Point at the library's own author and book when they are already there, under whatever id, so the
+            // search shows the book as owned instead of offering it a second time.
+            var author = _authorService.FindByName(authorName);
 
-            var authorMetadata = new AuthorMetadata
+            if (author == null)
             {
-                ForeignAuthorId = authorForeignId,
-                Name = authorName,
-                SortName = authorName,
-                TitleSlug = authorForeignId.Replace(":", "-"),
-                Status = AuthorStatusType.Continuing,
-                MetadataSource = result.ProviderKey,
-                Images = new List<MediaCover.MediaCover>(),
-                Links = new List<Links> { new Links { Url = $"https://www.google.com/search?q={Uri.EscapeDataString(authorName)}", Name = "Google" } }
-            };
-
-            var author = new Author
+                author = NewProviderAuthor(BookInfoMapper.MapProviderAuthorMetadata(
+                    result.ProviderKey,
+                    ProviderForeignId.ForAuthor(result.ProviderKey, result.AuthorForeignId, authorName),
+                    authorName));
+            }
+            else
             {
-                CleanName = Parser.Parser.CleanAuthorName(authorName),
-                Metadata = authorMetadata,
-                Monitored = false
-            };
+                var dbBook = _bookService.FindById(book.ForeignBookId) ?? _bookService.FindByTitle(author.AuthorMetadataId, book.Title);
 
-            var edition = new Edition
-            {
-                ForeignEditionId = foreignId,
-                TitleSlug = foreignId.Replace(":", "-"),
-                Title = result.Title ?? "Unknown",
-                Isbn13 = result.Isbn13,
-                Asin = result.Asin,
-                Overview = result.Description,
-                PageCount = result.PageCount ?? 0,
-                Publisher = result.Publisher,
-                Images = new List<MediaCover.MediaCover>(),
-                Links = new List<Links> { new Links { Url = $"https://www.google.com/search?q={Uri.EscapeDataString((result.Title ?? "Unknown") + " " + authorName)}", Name = "Google" } },
-                Monitored = true
-            };
-
-            if (!string.IsNullOrWhiteSpace(result.CoverUrl))
-            {
-                edition.Images.Add(new MediaCover.MediaCover
+                if (dbBook != null)
                 {
-                    CoverType = MediaCover.MediaCoverTypes.Cover,
-                    Url = result.CoverUrl,
-                    RemoteUrl = result.CoverUrl
-                });
+                    book.UseDbFieldsFrom(dbBook);
+                    book.ForeignBookId = dbBook.ForeignBookId;
+                    book.TitleSlug = dbBook.TitleSlug;
+                }
             }
 
-            var bookTitle = result.Title ?? "Unknown";
-            var book = new Book
-            {
-                ForeignBookId = foreignId,
-                TitleSlug = foreignId.Replace(":", "-"),
-                Title = bookTitle,
-                CleanTitle = Parser.Parser.CleanAuthorName(bookTitle),
-                Links = new List<Links> { new Links { Url = $"https://www.google.com/search?q={Uri.EscapeDataString(bookTitle + " " + authorName)}", Name = "Google" } },
-                Author = new LazyLoaded<Author>(author),
-                AuthorMetadata = new LazyLoaded<AuthorMetadata>(authorMetadata),
-                Editions = new LazyLoaded<List<Edition>>(new List<Edition> { edition })
-            };
+            book.Author = author;
+            book.AuthorMetadata = author.Metadata.Value;
+            book.AuthorMetadataId = author.AuthorMetadataId;
 
             return book;
         }

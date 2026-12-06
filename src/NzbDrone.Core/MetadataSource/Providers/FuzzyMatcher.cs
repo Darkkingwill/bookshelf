@@ -24,6 +24,8 @@ namespace NzbDrone.Core.MetadataSource.Providers
             "edition:", "work:", "author:", "isbn:", "asin:"
         };
 
+        private static readonly HashSet<string> IgnoredWords = new HashSet<string> { "a", "an", "the", "by" };
+
         /// <summary>
         /// Normalize a title or name for comparison:
         /// lowercase, strip articles, remove non-alphanumeric, collapse whitespace.
@@ -141,6 +143,29 @@ namespace NzbDrone.Core.MetadataSource.Providers
         }
 
         /// <summary>
+        /// Whether every word of the query is in the text, in any order: "cobb hunting wives" is in "The Hunting Wives May Cobb".
+        /// </summary>
+        public static bool ContainsAllWords(string text, string query)
+        {
+            var words = Words(query).Where(x => !IgnoredWords.Contains(x)).ToList();
+
+            return words.Any() && words.All(Words(text).ToHashSet().Contains);
+        }
+
+        private static string[] Words(string input)
+        {
+            return Normalize(input?.Replace("'", "").Replace("’", "")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        /// <summary>
+        /// Whether a search result is what was typed, going by its title, authors and series.
+        /// </summary>
+        public static bool IsMatch(MetadataSearchResult result, string query)
+        {
+            return ContainsAllWords($"{result.Title} {result.Subtitle} {string.Join(" ", result.Authors ?? new List<string>())} {result.Series?.SeriesTitle} {result.Series?.Position}", query);
+        }
+
+        /// <summary>
         /// Score a search result against a query. Returns 0.0-1.0.
         /// Considers title match, author match (if querying by author), and exact ISBN/ASIN match.
         /// </summary>
@@ -166,6 +191,12 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 {
                     scores.Add(Similarity(author, query) * 0.9); // Slight discount for author-only match
                 }
+            }
+
+            // Title and author typed together look like neither of the two
+            if (IsMatch(result, query))
+            {
+                scores.Add(0.9);
             }
 
             // Exact ISBN/ASIN match = perfect score

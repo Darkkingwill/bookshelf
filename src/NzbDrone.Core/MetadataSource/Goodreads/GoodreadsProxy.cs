@@ -336,6 +336,19 @@ namespace NzbDrone.Core.MetadataSource.Goodreads
             var authors = resource.Authors.SelectList(MapAuthor);
             book.AuthorMetadata = authors.First();
 
+            // The series is only in the title here, and the folder a book is filed under is named after it.
+            BuildSeriesFromTitles(new List<BookResource> { resource }, new List<Book> { book });
+
+            if (resource.ImageUrl.IsNotNullOrWhiteSpace() && !resource.ImageUrl.Contains("/nophoto/"))
+            {
+                book.Editions.Value.Single().Images.Add(new MediaCover.MediaCover
+                {
+                    Url = resource.ImageUrl,
+                    RemoteUrl = resource.ImageUrl,
+                    CoverType = MediaCover.MediaCoverTypes.Cover
+                });
+            }
+
             return book;
         }
 

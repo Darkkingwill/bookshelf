@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace NzbDrone.Core.MetadataSource.Providers
@@ -23,6 +24,17 @@ namespace NzbDrone.Core.MetadataSource.Providers
         public string Title { get; set; }
         public string Subtitle { get; set; }
         public List<string> Authors { get; set; } = new List<string>();
+
+        /// <summary>
+        /// The provider's own id for the first author, when it gives one.
+        /// </summary>
+        public string AuthorForeignId { get; set; }
+
+        /// <summary>
+        /// The page for this result on the provider's own site.
+        /// </summary>
+        public string Url { get; set; }
+
         public string Isbn { get; set; }
         public string Isbn13 { get; set; }
         public string Asin { get; set; }
@@ -30,8 +42,10 @@ namespace NzbDrone.Core.MetadataSource.Providers
         public string CoverUrl { get; set; }
         public int? PageCount { get; set; }
         public int? PublishedYear { get; set; }
+        public DateTime? ReleaseDate { get; set; }
         public string Publisher { get; set; }
         public string Language { get; set; }
+        public MetadataSeriesLink Series { get; set; }
         public List<string> Genres { get; set; } = new List<string>();
 
         /// <summary>
@@ -75,6 +89,8 @@ namespace NzbDrone.Core.MetadataSource.Providers
         public string AuthorForeignId { get; set; }
         public string Description { get; set; }
         public string CoverUrl { get; set; }
+        public DateTime? ReleaseDate { get; set; }
+        public string Url { get; set; }
         public List<MetadataEditionResult> Editions { get; set; } = new List<MetadataEditionResult>();
         public Dictionary<string, string> ExternalIds { get; set; } = new Dictionary<string, string>();
         public MetadataSeriesLink Series { get; set; }
@@ -93,6 +109,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
         public string Language { get; set; }
         public string CoverUrl { get; set; }
         public int? PublishedYear { get; set; }
+        public DateTime? ReleaseDate { get; set; }
         public int RatingCount { get; set; }
         public double AverageRating { get; set; }
     }

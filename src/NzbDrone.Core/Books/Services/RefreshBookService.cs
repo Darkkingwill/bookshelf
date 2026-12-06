@@ -14,6 +14,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.Providers;
 using NzbDrone.Core.RootFolders;
 
 namespace NzbDrone.Core.Books
@@ -126,10 +127,18 @@ namespace NzbDrone.Core.Books
             // "Orphan X". Neither is a real title difference, just a legacy naming convention, so
             // fall back further to a prefix match (one clean title starts with the other) before
             // giving up and treating it as gone.
+            //
+            // A book added from another provider is the exception: its id isn't an outdated one, and it is missing
+            // from the list because Goodreads doesn't know it or the metadata profile left it out. A prefix match
+            // would then merge "Dune Messiah" into "Dune" and delete it, so only the same title counts.
             if (book == null)
             {
-                book = remote.FirstOrDefault(x => x.CleanTitle == local.CleanTitle) ??
-                    remote.FirstOrDefault(x =>
+                book = remote.FirstOrDefault(x => x.CleanTitle == local.CleanTitle);
+            }
+
+            if (book == null && !ProviderForeignId.IsProviderId(local.ForeignBookId))
+            {
+                book = remote.FirstOrDefault(x =>
                         x.CleanTitle.IsNotNullOrWhiteSpace() && local.CleanTitle.IsNotNullOrWhiteSpace() &&
                         (x.CleanTitle.StartsWith(local.CleanTitle) || local.CleanTitle.StartsWith(x.CleanTitle)));
             }

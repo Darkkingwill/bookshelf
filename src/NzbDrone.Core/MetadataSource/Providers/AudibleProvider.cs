@@ -1,24 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using NLog;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Languages;
+using NzbDrone.Core.MetadataSource.BookInfo;
 
 namespace NzbDrone.Core.MetadataSource.Providers
 {
     /// <summary>
-    /// Metadata provider that searches the Audible catalog API for products,
-    /// then enriches each result via the Audnexus community API.
-    /// Mirrors the Audiobookshelf Audible provider approach.
+    /// Metadata provider for the Audible catalog. Searches use the catalog API; a single
+    /// book is read from the Audnexus community API, which knows more about it (genres, full
+    /// size cover), with the catalog as the backup.
     /// No authentication required for either endpoint.
     /// </summary>
     public class AudibleProvider : IMetadataProvider
     {
         private const string AudnexusBaseUrl = "https://api.audnex.us";
+        private const string ResponseGroups = "product_attrs,product_desc,product_extended_attrs,contributors,series,media";
         private const int MaxResults = 10;
         private const int TimeoutSeconds = 10;
 
@@ -55,76 +60,100 @@ namespace NzbDrone.Core.MetadataSource.Providers
 
         public List<MetadataSearchResult> SearchBooks(string query)
         {
-            return Search(query, null);
+            return Search("keywords", query);
         }
 
         public List<MetadataSearchResult> SearchAuthors(string query)
         {
-            return Search(null, query);
+            // There is no author search, so collect the authors of the books found for that name.
+            return Search("author", query)
+                .Where(b => b.Authors.Any())
+                .Select(b => new MetadataSearchResult
+                {
+                    ForeignId = b.AuthorForeignId ?? b.Authors.First().ToLowerInvariant().Replace(" ", "-"),
+                    ProviderKey = Key,
+                    Title = b.Authors.First(),
+                    Authors = new List<string> { b.Authors.First() }
+                })
+                .DistinctBy(a => a.ForeignId)
+                .ToList();
         }
 
         public MetadataSearchResult SearchByIsbn(string isbn)
         {
             // Audible doesn't index by ISBN well; try a general search
-            var results = Search(isbn, null);
-            return results.FirstOrDefault();
+            return SearchBooks(isbn).FirstOrDefault();
         }
 
         public MetadataSearchResult SearchByAsin(string asin)
         {
-            if (string.IsNullOrWhiteSpace(asin))
-            {
-                return null;
-            }
-
-            var enriched = AsinLookup(asin.Trim().ToUpperInvariant());
-            return enriched != null ? CleanResult(enriched) : null;
+            return string.IsNullOrWhiteSpace(asin) ? null : Lookup(asin.Trim().ToUpperInvariant());
         }
 
+        // Throws when Audnexus can't be asked; null only means there is nothing to look up.
         public MetadataAuthorResult GetAuthorInfo(string foreignId)
         {
-            // Audible catalog doesn't have a direct author info endpoint we can use
-            // without auth. Return null to fall through to other providers.
-            return null;
-        }
-
-        public MetadataBookResult GetBookInfo(string foreignId)
-        {
-            // Try to extract ASIN from foreignId
-            var asin = foreignId;
-            if (foreignId != null && foreignId.StartsWith("audible:"))
-            {
-                asin = foreignId.Substring("audible:".Length);
-            }
-
-            var item = AsinLookup(asin);
-            if (item == null)
+            // An id made from the author's name (Audible has no id for some authors) can't be looked up.
+            if (!IsValidAsin(foreignId))
             {
                 return null;
             }
 
-            var cleaned = CleanResult(item);
+            var author = GetJson($"{AudnexusBaseUrl}/authors/{foreignId}?region={GetRegion()}");
+
+            if (author == null || author.Value<string>("name").IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            return new MetadataAuthorResult
+            {
+                ForeignId = foreignId,
+                ProviderKey = Key,
+                Name = author.Value<string>("name"),
+                Description = author.Value<string>("description"),
+                ImageUrl = author.Value<string>("image")
+            };
+        }
+
+        // Throws when neither service can be asked; null only means Audible has no such audiobook.
+        public MetadataBookResult GetBookInfo(string foreignId)
+        {
+            var book = Lookup(foreignId);
+
+            if (book == null)
+            {
+                return null;
+            }
+
             return new MetadataBookResult
             {
-                ForeignId = cleaned.ForeignId,
+                ForeignId = book.ForeignId,
                 ProviderKey = Key,
-                Title = cleaned.Title,
-                Authors = cleaned.Authors,
-                Description = cleaned.Description,
-                CoverUrl = cleaned.CoverUrl,
-                ExternalIds = cleaned.ExternalIds,
+                Title = book.Title,
+                Authors = book.Authors,
+                AuthorForeignId = book.AuthorForeignId,
+                Description = book.Description,
+                CoverUrl = book.CoverUrl,
+                ReleaseDate = book.ReleaseDate,
+                Url = book.Url,
+                Series = book.Series,
+                ExternalIds = book.ExternalIds,
                 Editions = new List<MetadataEditionResult>
                 {
                     new MetadataEditionResult
                     {
-                        ForeignId = cleaned.ForeignId,
-                        Title = cleaned.Title,
-                        Asin = cleaned.Asin,
-                        Isbn = cleaned.Isbn,
-                        Publisher = cleaned.Publisher,
-                        Language = cleaned.Language,
-                        CoverUrl = cleaned.CoverUrl,
-                        PublishedYear = cleaned.PublishedYear
+                        ForeignId = book.ForeignId,
+                        Title = book.Title,
+                        Asin = book.Asin,
+                        Isbn = book.Isbn,
+                        Isbn13 = book.Isbn13,
+                        Format = "Audiobook",
+                        Publisher = book.Publisher,
+                        Language = book.Language,
+                        CoverUrl = book.CoverUrl,
+                        PublishedYear = book.PublishedYear,
+                        ReleaseDate = book.ReleaseDate
                     }
                 }
             };
@@ -154,146 +183,144 @@ namespace NzbDrone.Core.MetadataSource.Providers
             }
         }
 
-        private List<MetadataSearchResult> Search(string title, string author)
+        private List<MetadataSearchResult> Search(string field, string query)
         {
-            var results = new List<MetadataSearchResult>();
-            var region = GetRegion();
-            var tld = GetTld(region);
-
-            // If the query looks like an ASIN, do a direct lookup first
-            var query = title ?? author ?? string.Empty;
-            if (IsValidAsin(query.Trim().ToUpperInvariant()))
+            if (string.IsNullOrWhiteSpace(query))
             {
-                var item = AsinLookup(query.Trim().ToUpperInvariant());
-                if (item != null)
-                {
-                    results.Add(CleanResult(item));
-                    return results;
-                }
+                return new List<MetadataSearchResult>();
             }
-
-            // Search the Audible catalog
-            var queryParams = new List<string>
-            {
-                $"num_results={MaxResults}",
-                "products_sort_by=Relevance"
-            };
-
-            if (!string.IsNullOrWhiteSpace(title))
-            {
-                queryParams.Add($"title={Uri.EscapeDataString(title)}");
-            }
-
-            if (!string.IsNullOrWhiteSpace(author))
-            {
-                queryParams.Add($"author={Uri.EscapeDataString(author)}");
-            }
-
-            var url = $"https://api.audible{tld}/1.0/catalog/products?{string.Join("&", queryParams)}";
-            _logger.Debug("[Audible] Search url: {0}", url);
 
             try
             {
-                var request = new HttpRequest(url)
+                var asin = query.Trim().ToUpperInvariant();
+
+                // A ten letter title looks like an ASIN too, so go on to search when there is no such product.
+                if (IsValidAsin(asin) && asin.Any(char.IsDigit))
                 {
-                    AllowAutoRedirect = true,
-                    RequestTimeout = TimeSpan.FromSeconds(TimeoutSeconds)
-                };
+                    var item = Lookup(asin);
 
-                var response = _httpClient.Get(request);
-
-                if (response.StatusCode != HttpStatusCode.OK)
-                {
-                    _logger.Warn("[Audible] Catalog search returned {0}", response.StatusCode);
-                    return results;
-                }
-
-                var json = JObject.Parse(response.Content);
-                var products = json["products"] as JArray;
-
-                if (products == null || !products.Any())
-                {
-                    _logger.Debug("[Audible] No products found");
-                    return results;
-                }
-
-                // Enrich each product via Audnexus
-                foreach (var product in products)
-                {
-                    var asin = product.Value<string>("asin");
-                    if (string.IsNullOrWhiteSpace(asin))
+                    if (item != null)
                     {
-                        continue;
-                    }
-
-                    try
-                    {
-                        var enriched = AsinLookup(asin, region);
-                        if (enriched != null)
-                        {
-                            results.Add(CleanResult(enriched));
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Debug(ex, "[Audible] Failed to enrich ASIN {0}", asin);
+                        return new List<MetadataSearchResult> { item };
                     }
                 }
+
+                var url = $"{CatalogUrl()}?num_results={MaxResults}&products_sort_by=Relevance&response_groups={ResponseGroups}&{field}={Uri.EscapeDataString(query)}";
+                var products = GetJson(url)?["products"] as JArray ?? new JArray();
+
+                // Podcasts and shows are in the catalog too, but have no author.
+                var results = products.OfType<JObject>()
+                    .Select(CleanCatalogProduct)
+                    .Where(r => r != null && r.Authors.Any())
+                    .ToList();
+
+                _logger.Debug("[Audible] {0} results", results.Count);
+
+                return results;
             }
             catch (Exception ex)
             {
                 _logger.Warn(ex, "[Audible] Catalog search failed");
+                return new List<MetadataSearchResult>();
             }
-
-            _logger.Debug("[Audible] {0} results", results.Count);
-            return results;
         }
 
-        /// <summary>
-        /// Look up a single ASIN via the Audnexus community API for rich metadata.
-        /// </summary>
-        private JObject AsinLookup(string asin, string region = null)
+        private MetadataSearchResult Lookup(string asin)
         {
-            if (string.IsNullOrWhiteSpace(asin))
+            if (!IsValidAsin(asin))
             {
                 return null;
             }
-
-            var regionParam = !string.IsNullOrWhiteSpace(region) ? $"?region={region}" : "";
-            var url = $"{AudnexusBaseUrl}/books/{Uri.EscapeDataString(asin.ToUpperInvariant())}{regionParam}";
-            _logger.Debug("[Audible] Audnexus lookup: {0}", url);
 
             try
             {
-                var request = new HttpRequest(url)
-                {
-                    AllowAutoRedirect = true,
-                    RequestTimeout = TimeSpan.FromSeconds(TimeoutSeconds)
-                };
+                var item = GetJson($"{AudnexusBaseUrl}/books/{asin}?region={GetRegion()}");
 
-                var response = _httpClient.Get(request);
-
-                if (response.StatusCode != HttpStatusCode.OK)
+                if (item?.Value<string>("title").IsNotNullOrWhiteSpace() ?? false)
                 {
-                    _logger.Debug("[Audible] Audnexus returned {0} for {1}", response.StatusCode, asin);
-                    return null;
+                    return CleanResult(item);
                 }
-
-                var json = JObject.Parse(response.Content);
-                if (json.Value<string>("asin") == null)
-                {
-                    return null;
-                }
-
-                // Store region for later use
-                json["region"] = region ?? GetRegion();
-                return json;
             }
             catch (Exception ex)
             {
-                _logger.Debug(ex, "[Audible] Audnexus lookup failed for {0}", asin);
+                _logger.Debug(ex, "[Audible] Audnexus lookup failed for {0}, asking the Audible catalog", asin);
+            }
+
+            // The catalog answers an unknown ASIN with a product that has nothing but the ASIN.
+            var product = GetJson($"{CatalogUrl()}/{asin}?response_groups={ResponseGroups}")?["product"] as JObject;
+
+            return product == null ? null : CleanCatalogProduct(product);
+        }
+
+        private string PageUrl(string asin)
+        {
+            return $"https://www.audible{GetTld(GetRegion())}/pd/{asin}";
+        }
+
+        private string CatalogUrl()
+        {
+            return $"https://api.audible{GetTld(GetRegion())}/1.0/catalog/products";
+        }
+
+        // Null when the service says there is no such thing, an exception when it can't say.
+        private JObject GetJson(string url)
+        {
+            _logger.Debug("[Audible] Requesting {0}", url);
+
+            var response = _httpClient.Get(new HttpRequest(url)
+            {
+                AllowAutoRedirect = true,
+                SuppressHttpError = true,
+                RequestTimeout = TimeSpan.FromSeconds(TimeoutSeconds)
+            });
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
                 return null;
             }
+
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                throw new BookInfoException("Audible lookup answered with {0}", response.StatusCode);
+            }
+
+            return JObject.Parse(response.Content);
+        }
+
+        private MetadataSearchResult CleanCatalogProduct(JObject product)
+        {
+            var asin = product.Value<string>("asin");
+            var title = product.Value<string>("title");
+
+            if (asin.IsNullOrWhiteSpace() || title.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            var authors = NamedPeople(product["authors"]);
+            var releaseDate = ParseDate(product.Value<string>("release_date"));
+
+            // A book can be listed in several series (the trilogy and the universe it plays in); the first is the main one.
+            var series = (product["series"] as JArray)?.FirstOrDefault();
+
+            return new MetadataSearchResult
+            {
+                ForeignId = asin,
+                ProviderKey = Key,
+                Title = title,
+                Subtitle = product.Value<string>("subtitle"),
+                Authors = authors.Select(a => a.Value<string>("name")).ToList(),
+                AuthorForeignId = authors.FirstOrDefault()?.Value<string>("asin"),
+                Description = product.Value<string>("publisher_summary") ?? product.Value<string>("merchandising_summary"),
+                CoverUrl = (product["product_images"] as JObject)?.Value<string>("500"),
+                Url = PageUrl(asin),
+                Asin = asin,
+                Publisher = product.Value<string>("publisher_name"),
+                Language = product.Value<string>("language").CanonicalizeLanguage(),
+                ReleaseDate = releaseDate,
+                PublishedYear = releaseDate?.Year,
+                Series = SeriesLink(series?.Value<string>("title"), series?.Value<string>("sequence"))
+            };
         }
 
         /// <summary>
@@ -303,7 +330,8 @@ namespace NzbDrone.Core.MetadataSource.Providers
         {
             var asin = item.Value<string>("asin") ?? string.Empty;
             var title = item.Value<string>("title") ?? string.Empty;
-            var releaseDate = item.Value<string>("releaseDate");
+            var releaseDate = ParseDate(item);
+            var isbn = item.Value<string>("isbn");
 
             var result = new MetadataSearchResult
             {
@@ -313,22 +341,19 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 Subtitle = item.Value<string>("subtitle"),
                 Description = item.Value<string>("summary"),
                 CoverUrl = item.Value<string>("image"),
+                Url = PageUrl(asin),
                 Asin = asin,
-                Isbn = item.Value<string>("isbn"),
+                Isbn = isbn?.Length == 10 ? isbn : null,
+                Isbn13 = isbn?.Length == 13 ? isbn : null,
                 Publisher = item.Value<string>("publisherName"),
-                Language = CapitalizeFirst(item.Value<string>("language")),
-                PublishedYear = !string.IsNullOrWhiteSpace(releaseDate) ? ParseYear(releaseDate) : null
+                Language = item.Value<string>("language").CanonicalizeLanguage(),
+                ReleaseDate = releaseDate,
+                PublishedYear = releaseDate?.Year
             };
 
-            // Authors
-            var authors = item["authors"] as JArray;
-            if (authors != null)
-            {
-                result.Authors = authors
-                    .Select(a => a.Value<string>("name"))
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .ToList();
-            }
+            var authors = NamedPeople(item["authors"]);
+            result.Authors = authors.Select(a => a.Value<string>("name")).ToList();
+            result.AuthorForeignId = authors.FirstOrDefault()?.Value<string>("asin");
 
             // Narrators as external ID
             var narrators = item["narrators"] as JArray;
@@ -372,21 +397,8 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 }
             }
 
-            // Series
-            var seriesPrimary = item["seriesPrimary"];
-            if (seriesPrimary != null)
-            {
-                var seriesName = seriesPrimary.Value<string>("name");
-                if (!string.IsNullOrWhiteSpace(seriesName))
-                {
-                    result.ExternalIds["series"] = seriesName;
-                    var position = CleanSeriesSequence(seriesPrimary.Value<string>("position"));
-                    if (!string.IsNullOrWhiteSpace(position))
-                    {
-                        result.ExternalIds["seriesPosition"] = position;
-                    }
-                }
-            }
+            var seriesPrimary = item["seriesPrimary"] as JObject;
+            result.Series = SeriesLink(seriesPrimary?.Value<string>("name"), seriesPrimary?.Value<string>("position"));
 
             // Duration
             var runtimeMin = item.Value<int?>("runtimeLengthMin");
@@ -450,31 +462,25 @@ namespace NzbDrone.Core.MetadataSource.Providers
             return !string.IsNullOrWhiteSpace(value) && AsinPattern.IsMatch(value);
         }
 
-        private static int? ParseYear(string dateStr)
+        private static List<JToken> NamedPeople(JToken people)
         {
-            if (string.IsNullOrWhiteSpace(dateStr))
-            {
-                return null;
-            }
-
-            // releaseDate is typically "YYYY-MM-DD"
-            var parts = dateStr.Split('-');
-            if (parts.Length > 0 && int.TryParse(parts[0], out var year))
-            {
-                return year;
-            }
-
-            return null;
+            return (people as JArray ?? new JArray()).Where(a => a.Value<string>("name").IsNotNullOrWhiteSpace()).ToList();
         }
 
-        private static string CapitalizeFirst(string value)
+        private static MetadataSeriesLink SeriesLink(string title, string position)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return value;
-            }
+            return title.IsNullOrWhiteSpace() ? null : new MetadataSeriesLink { SeriesTitle = title, Position = CleanSeriesSequence(position) };
+        }
 
-            return char.ToUpperInvariant(value[0]) + value.Substring(1);
+        // Audnexus sends a full timestamp, which the JSON reader has already turned into a date.
+        private static DateTime? ParseDate(JObject item)
+        {
+            return item["releaseDate"]?.Type == JTokenType.Date ? item.Value<DateTime>("releaseDate").ToUniversalTime() : ParseDate(item.Value<string>("releaseDate"));
+        }
+
+        private static DateTime? ParseDate(string date)
+        {
+            return DateTime.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) ? parsed : null;
         }
     }
 }

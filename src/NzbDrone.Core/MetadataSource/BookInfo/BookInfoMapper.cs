@@ -1,9 +1,12 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Datastore;
+using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MetadataSource.Providers;
 
@@ -80,6 +83,126 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 AnyEditionOk = true,
                 Editions = new List<Edition> { edition }
             };
+        }
+
+        public static AuthorMetadata MapProviderAuthorMetadata(string providerKey, string foreignAuthorId, string name)
+        {
+            var metadata = new AuthorMetadata
+            {
+                ForeignAuthorId = foreignAuthorId,
+                TitleSlug = foreignAuthorId.Replace(":", "-"),
+                Name = name.CleanSpaces(),
+                Status = AuthorStatusType.Continuing,
+                MetadataSource = providerKey
+            };
+
+            metadata.SortName = metadata.Name.ToLower();
+            metadata.NameLastFirst = metadata.Name.ToLastFirst();
+            metadata.SortNameLastFirst = metadata.NameLastFirst.ToLower();
+
+            return metadata;
+        }
+
+        public static string ProviderLinkName(string providerKey)
+        {
+            return providerKey switch
+            {
+                "hardcover" => "Hardcover",
+                "audible" => "Audible",
+                _ => providerKey
+            };
+        }
+
+        public static Book MapProviderSearchResult(MetadataSearchResult result)
+        {
+            var details = new MetadataBookResult
+            {
+                Title = result.Title,
+                Description = result.Description,
+                CoverUrl = result.CoverUrl,
+                Url = result.Url,
+                ReleaseDate = result.ReleaseDate ?? (result.PublishedYear > 0 ? new DateTime(result.PublishedYear.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null),
+                Series = result.Series
+            };
+
+            var edition = new MetadataEditionResult
+            {
+                Isbn13 = result.Isbn13,
+                Asin = result.Asin,
+                PageCount = result.PageCount,
+                Publisher = result.Publisher,
+                Language = result.Language
+            };
+
+            return MapProviderBook(result.ProviderKey, ProviderForeignId.ForBook(result.ProviderKey, result.ForeignId), details, edition);
+        }
+
+        // A provider's book is one edition, under the same id as the book: the id the search result was picked by.
+        public static Book MapProviderBook(string providerKey, string foreignId, MetadataBookResult result, MetadataEditionResult resource)
+        {
+            var title = (result.Title ?? "Unknown").CleanSpaces();
+            var slug = foreignId.Replace(":", "-");
+            var ratings = new Ratings { Votes = resource.RatingCount, Value = (decimal)resource.AverageRating };
+
+            var edition = new Edition
+            {
+                ForeignEditionId = foreignId,
+                TitleSlug = slug,
+                Title = title,
+                Isbn13 = resource.Isbn13,
+                Asin = resource.Asin,
+                Overview = result.Description ?? string.Empty,
+                Format = resource.Format,
+                Language = resource.Language.CanonicalizeLanguage(),
+                PageCount = resource.PageCount ?? 0,
+                Publisher = resource.Publisher,
+                ReleaseDate = resource.ReleaseDate ?? result.ReleaseDate,
+                Ratings = ratings,
+                Monitored = true
+            };
+
+            var coverUrl = resource.CoverUrl ?? result.CoverUrl;
+
+            if (coverUrl.IsNotNullOrWhiteSpace())
+            {
+                edition.Images.Add(new MediaCover.MediaCover { Url = coverUrl, RemoteUrl = coverUrl, CoverType = MediaCover.MediaCoverTypes.Cover });
+            }
+
+            var book = new Book
+            {
+                ForeignBookId = foreignId,
+                TitleSlug = slug,
+                Title = title,
+                CleanTitle = Parser.Parser.CleanAuthorName(title),
+                ReleaseDate = result.ReleaseDate,
+                Ratings = ratings,
+                AnyEditionOk = true,
+                Editions = new List<Edition> { edition },
+                SeriesLinks = new List<SeriesBookLink>()
+            };
+
+            if (result.Url.IsNotNullOrWhiteSpace())
+            {
+                var linkName = ProviderLinkName(providerKey);
+
+                book.Links.Add(new Links { Url = result.Url, Name = linkName });
+                edition.Links.Add(new Links { Url = result.Url, Name = linkName });
+            }
+
+            if (result.Series?.SeriesTitle.IsNotNullOrWhiteSpace() ?? false)
+            {
+                double.TryParse(result.Series.Position, NumberStyles.Any, CultureInfo.InvariantCulture, out var position);
+
+                book.SeriesLinks.Value.Add(new SeriesBookLink
+                {
+                    Book = book,
+                    Series = new Series { Title = result.Series.SeriesTitle, Numbered = true },
+                    Position = result.Series.Position,
+                    SeriesPosition = (int)position
+                });
+            }
+
+            return book;
         }
 
         public static AuthorMetadata MapAuthorMetadata(AuthorResource resource)
