@@ -12,13 +12,13 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
     // Metadata sources other than the default one.
     public partial class BookInfoProxy
     {
-        private Tuple<string, Book, List<AuthorMetadata>> GetBookInfoFromSource(string metadataSource, string foreignBookId)
+        private Tuple<string, Book, List<AuthorMetadata>> GetBookInfoFromSource(string metadataSource, string foreignBookId, string editionId)
         {
             if (IsGoodreadsProxySource(metadataSource))
             {
                 // Same Goodreads id space and the same proxy-first book lookup as "goodreads"; only the
                 // tag it leaves on the author metadata differs, so the pin survives a refresh.
-                var tuple = GetGoodreadsBookInfo(foreignBookId);
+                var tuple = GetGoodreadsBookInfo(foreignBookId, editionId);
 
                 foreach (var authorMetadata in tuple.Item3)
                 {
@@ -30,7 +30,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
             if (metadataSource.Equals("goodreads", StringComparison.OrdinalIgnoreCase))
             {
-                return GetGoodreadsBookInfo(foreignBookId);
+                return GetGoodreadsBookInfo(foreignBookId, editionId);
             }
 
             // Any other tag reaching here (googlebooks/openlibrary/audible/rreadingglasses) means
@@ -53,7 +53,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
         // that happen to share numbers). Only fall back to hitting Goodreads directly if the
         // local proxy is unreachable; a clean "not found" from it is trusted as-is rather than
         // retried against the other id space.
-        private Tuple<string, Book, List<AuthorMetadata>> GetGoodreadsBookInfo(string foreignBookId)
+        private Tuple<string, Book, List<AuthorMetadata>> GetGoodreadsBookInfo(string foreignBookId, string editionId)
         {
             Tuple<string, Book, List<AuthorMetadata>> tuple;
 
@@ -69,15 +69,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             {
                 _logger.Warn(ex, "Local metadata proxy unreachable for work {0}, falling back to Goodreads directly", foreignBookId);
 
-                var book = _goodreadsProxy.GetBookInfo(foreignBookId);
-
-                if (book?.AuthorMetadata?.Value == null)
-                {
-                    throw new BookNotFoundException(foreignBookId);
-                }
-
-                var bookAuthorMetadata = book.AuthorMetadata.Value;
-                tuple = Tuple.Create(bookAuthorMetadata.ForeignAuthorId, book, new List<AuthorMetadata> { bookAuthorMetadata });
+                tuple = GetGoodreadsBookInfoDirect(foreignBookId, editionId);
             }
 
             // Caller explicitly asked for goodreads, so tag it regardless of which path
@@ -90,6 +82,44 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             }
 
             return tuple;
+        }
+
+        // Goodreads' own API looks books up by EDITION id, but foreignBookId is a WORK id, and the
+        // two numbering spaces overlap: asking it for the work id returns some unrelated book. So
+        // ask for an edition the caller knows belongs to this work, and keep the answer only if
+        // Goodreads says that edition really is part of this work. Without such an edition there
+        // is no safe way to ask.
+        //
+        // This never reports "not found": the proxy being down says nothing about whether the book
+        // still exists, and a refresh deletes books it is told are gone.
+        private Tuple<string, Book, List<AuthorMetadata>> GetGoodreadsBookInfoDirect(string foreignBookId, string editionId)
+        {
+            if (editionId.IsNotNullOrWhiteSpace())
+            {
+                Book book = null;
+
+                try
+                {
+                    book = _goodreadsProxy.GetBookInfo(editionId);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "Goodreads could not supply edition {0} of work {1}", editionId, foreignBookId);
+                }
+
+                if (book != null && book.ForeignBookId == foreignBookId && book.AuthorMetadata?.Value != null)
+                {
+                    var bookAuthorMetadata = book.AuthorMetadata.Value;
+                    return Tuple.Create(bookAuthorMetadata.ForeignAuthorId, book, new List<AuthorMetadata> { bookAuthorMetadata });
+                }
+
+                if (book != null && book.ForeignBookId != foreignBookId)
+                {
+                    _logger.Warn("Goodreads says edition {0} belongs to work {1}, not {2}; not using it", editionId, book.ForeignBookId, foreignBookId);
+                }
+            }
+
+            throw new BookInfoException("Metadata proxy is unavailable and Goodreads could not confirm an edition of work {0}", foreignBookId);
         }
 
         private bool TryParseProviderForeignId(string foreignId, out string providerKey, out string rawId)

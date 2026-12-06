@@ -46,7 +46,7 @@ namespace NzbDrone.Core.Test.BookTests
             _insertedSeries = new List<Series>();
 
             Mocker.GetMock<IProvideBookInfo>()
-                .Setup(s => s.GetBookInfo("89117450", It.IsAny<string>()))
+                .Setup(s => s.GetBookInfo("89117450", It.IsAny<string>(), It.IsAny<string>()))
                 .Returns(() => Tuple.Create(_author.Metadata.Value.ForeignAuthorId,
                                             _metadataBook,
                                             new List<AuthorMetadata> { _author.Metadata.Value }));

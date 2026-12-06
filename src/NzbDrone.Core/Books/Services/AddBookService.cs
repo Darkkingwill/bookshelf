@@ -184,7 +184,7 @@ namespace NzbDrone.Core.Books
                 // otherwise ambiguous between providers. Safe to leave null (falls back to the
                 // prior behavior unchanged) when Author isn't populated yet.
                 var metadataSource = newBook.Author?.Value?.Metadata?.Value?.MetadataSource;
-                tuple = _bookInfo.GetBookInfo(newBook.ForeignBookId, metadataSource);
+                tuple = _bookInfo.GetBookInfo(newBook.ForeignBookId, metadataSource, editionId);
             }
             catch (BookNotFoundException)
             {
