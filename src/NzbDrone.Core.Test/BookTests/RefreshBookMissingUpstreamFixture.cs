@@ -29,7 +29,7 @@ namespace NzbDrone.Core.Test.BookTests
             };
 
             Mocker.GetMock<IProvideBookInfo>()
-                .Setup(x => x.GetBookInfo(It.IsAny<string>(), It.IsAny<string>()))
+                .Setup(x => x.GetBookInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                 .Throws(new BookNotFoundException("115107"));
 
             Func<bool> refresh = () => Subject.RefreshBookInfo(book);

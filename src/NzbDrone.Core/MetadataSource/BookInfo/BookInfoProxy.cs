@@ -139,7 +139,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             return null;
         }
 
-        public Tuple<string, Book, List<AuthorMetadata>> GetBookInfo(string foreignBookId, string metadataSource = null)
+        public Tuple<string, Book, List<AuthorMetadata>> GetBookInfo(string foreignBookId, string metadataSource = null, string editionId = null)
         {
             if (TryParseProviderForeignId(foreignBookId, out var providerKey, out var rawId))
             {
@@ -150,7 +150,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             // there for why.
             if (metadataSource.IsNotNullOrWhiteSpace() && !metadataSource.Equals("hardcover", StringComparison.OrdinalIgnoreCase))
             {
-                return GetBookInfoFromSource(metadataSource, foreignBookId);
+                return GetBookInfoFromSource(metadataSource, foreignBookId, editionId);
             }
 
             try
