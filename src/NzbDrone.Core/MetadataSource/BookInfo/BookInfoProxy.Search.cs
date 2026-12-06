@@ -59,6 +59,8 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             var seenAuthorIds = new HashSet<string>();
             foreach (var book in books)
             {
+                UseProviderBookFromLibrary(book);
+
                 var author = book.Author.Value;
 
                 // Every book can carry its own Author instance, so dedupe by id.
@@ -73,13 +75,36 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             return result;
         }
 
+        // A book that was added from Hardcover or Audible has another id on Goodreads. Show it as owned all the
+        // same, or it would be offered a second time.
+        private void UseProviderBookFromLibrary(Book book)
+        {
+            if (book.Id > 0)
+            {
+                return;
+            }
+
+            var author = book.Author.Value.Id > 0 ? book.Author.Value : _authorService.FindByName(book.Author.Value.Metadata.Value.Name);
+            var dbBook = author == null ? null : _bookService.FindByTitle(author.AuthorMetadataId, book.Title);
+
+            if (dbBook == null || !ProviderForeignId.IsProviderId(dbBook.ForeignBookId))
+            {
+                return;
+            }
+
+            book.UseDbFieldsFrom(dbBook);
+            book.ForeignBookId = dbBook.ForeignBookId;
+            book.TitleSlug = dbBook.TitleSlug;
+            book.Author = author;
+            book.AuthorMetadata = author.Metadata.Value;
+        }
+
         // Every word typed is in the title, the author's name or the series.
         private static bool MatchesQuery(Book book, string query)
         {
             var series = book.SeriesLinks?.Value?.Select(x => $"{x.Series?.Value?.Title} {x.Position}") ?? Enumerable.Empty<string>();
-            var text = FuzzyMatcher.Normalize($"{book.Title} {book.Author.Value.Metadata.Value.Name} {string.Join(" ", series)}").Split(' ').ToHashSet();
 
-            return FuzzyMatcher.Normalize(query).Split(' ').All(word => text.Contains(word) || word == "by" || word == "the");
+            return FuzzyMatcher.ContainsAllWords($"{book.Title} {book.Author.Value.Metadata.Value.Name} {string.Join(" ", series)}", query);
         }
 
         private List<Book> SearchProviders(string query)

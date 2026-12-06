@@ -30,6 +30,11 @@ namespace NzbDrone.Core.MetadataSource.Providers
         /// </summary>
         public string AuthorForeignId { get; set; }
 
+        /// <summary>
+        /// The page for this result on the provider's own site.
+        /// </summary>
+        public string Url { get; set; }
+
         public string Isbn { get; set; }
         public string Isbn13 { get; set; }
         public string Asin { get; set; }

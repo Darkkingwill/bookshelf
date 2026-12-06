@@ -25,6 +25,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
     {
         private const string GraphQlEndpoint = "https://api.hardcover.app/v1/graphql";
         private const string BookUrl = "https://hardcover.app/books/";
+        private const string AuthorUrl = "https://hardcover.app/authors/";
         private const int TimeoutSeconds = 15;
 
         private const string SearchBooksQuery = @"
@@ -177,7 +178,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 Description = book.Value<string>("description"),
                 CoverUrl = coverUrl,
                 ReleaseDate = releaseDate,
-                Url = BookUrl + book.Value<string>("slug"),
+                Url = PageUrl(BookUrl, book.Value<string>("slug")),
                 Series = SeriesOf(book["book_series"] as JArray),
                 Editions = new List<MetadataEditionResult>
                 {
@@ -330,6 +331,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                     Isbn13 = isbns.FirstOrDefault(x => x.Length == 13),
                     Description = document.Value<string>("description"),
                     CoverUrl = ImageUrl(document),
+                    Url = PageUrl(BookUrl, slug),
                     PageCount = document.Value<int?>("pages"),
                     PublishedYear = releaseYear,
                     ReleaseDate = ParseDate(document.Value<string>("release_date")),
@@ -374,6 +376,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                     Title = name,
                     Authors = new List<string> { name },
                     CoverUrl = ImageUrl(document),
+                    Url = PageUrl(AuthorUrl, slug),
                     ExternalIds = externalIds
                 };
             }
@@ -425,6 +428,11 @@ namespace NzbDrone.Core.MetadataSource.Providers
         private static string LanguageOf(JToken edition)
         {
             return (edition["language"] as JObject)?.Value<string>("code3").CanonicalizeLanguage();
+        }
+
+        private static string PageUrl(string baseUrl, string slug)
+        {
+            return slug.IsNullOrWhiteSpace() ? null : baseUrl + slug;
         }
 
         private static string ImageUrl(JToken token)

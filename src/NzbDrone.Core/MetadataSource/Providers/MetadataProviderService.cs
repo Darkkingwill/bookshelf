@@ -316,9 +316,8 @@ namespace NzbDrone.Core.MetadataSource.Providers
                             }
                         }
 
-                        // If we got results from any provider, we can stop
-                        // unless we want to aggregate (future: configurable)
-                        if (allResults.Count >= 5)
+                        // Nearly every search finds something, so only stop once it is what was typed
+                        if (allResults.Count >= 5 && allResults.Any(r => FuzzyMatcher.IsMatch(r, query)))
                         {
                             break;
                         }

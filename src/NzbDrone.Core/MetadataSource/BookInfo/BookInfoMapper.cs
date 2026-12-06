@@ -103,6 +103,16 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             return metadata;
         }
 
+        public static string ProviderLinkName(string providerKey)
+        {
+            return providerKey switch
+            {
+                "hardcover" => "Hardcover",
+                "audible" => "Audible",
+                _ => providerKey
+            };
+        }
+
         public static Book MapProviderSearchResult(MetadataSearchResult result)
         {
             var details = new MetadataBookResult
@@ -110,6 +120,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 Title = result.Title,
                 Description = result.Description,
                 CoverUrl = result.CoverUrl,
+                Url = result.Url,
                 ReleaseDate = result.ReleaseDate ?? (result.PublishedYear > 0 ? new DateTime(result.PublishedYear.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null),
                 Series = result.Series
             };
@@ -172,7 +183,10 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
             if (result.Url.IsNotNullOrWhiteSpace())
             {
-                book.Links.Add(new Links { Url = result.Url, Name = providerKey == "hardcover" ? "Hardcover" : providerKey == "audible" ? "Audible" : providerKey });
+                var linkName = ProviderLinkName(providerKey);
+
+                book.Links.Add(new Links { Url = result.Url, Name = linkName });
+                edition.Links.Add(new Links { Url = result.Url, Name = linkName });
             }
 
             if (result.Series?.SeriesTitle.IsNotNullOrWhiteSpace() ?? false)

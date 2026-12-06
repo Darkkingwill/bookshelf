@@ -285,6 +285,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
 
             metadata.Overview = result.Description ?? string.Empty;
 
+            if (result.Url.IsNotNullOrWhiteSpace())
+            {
+                metadata.Links.Add(new Links { Url = result.Url, Name = BookInfoMapper.ProviderLinkName(result.ProviderKey) });
+            }
+
             if (result.CoverUrl.IsNotNullOrWhiteSpace())
             {
                 metadata.Images.Add(new MediaCover.MediaCover

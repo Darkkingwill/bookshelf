@@ -91,6 +91,8 @@ class AddNewBookSearchResult extends Component {
       isNewAddBookModalOpen
     } = this.state;
 
+    const externalUrl = editions?.[0]?.links?.[0]?.url;
+
     const linkProps = isExistingBook ? { to: `/book/${titleSlug}` } : { onPress: this.onPress };
 
     const height = calculateHeight(230, isSmallScreen);
@@ -139,11 +141,11 @@ class AddNewBookSearchResult extends Component {
                 }
 
                 {
-                  editions ?
+                  externalUrl ?
                     <Link
                       className={styles.mbLink}
-                      to={`${editions[0].links[0].url}`}
-                      onPress={this.onTVDBLinkPress}
+                      to={externalUrl}
+                      onPress={this.onMBLinkPress}
                     >
                       <Icon
                         className={styles.mbLinkIcon}

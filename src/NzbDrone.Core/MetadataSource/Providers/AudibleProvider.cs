@@ -136,7 +136,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 Description = book.Description,
                 CoverUrl = book.CoverUrl,
                 ReleaseDate = book.ReleaseDate,
-                Url = $"https://www.audible{GetTld(GetRegion())}/pd/{book.ForeignId}",
+                Url = book.Url,
                 Series = book.Series,
                 ExternalIds = book.ExternalIds,
                 Editions = new List<MetadataEditionResult>
@@ -252,6 +252,11 @@ namespace NzbDrone.Core.MetadataSource.Providers
             return product == null ? null : CleanCatalogProduct(product);
         }
 
+        private string PageUrl(string asin)
+        {
+            return $"https://www.audible{GetTld(GetRegion())}/pd/{asin}";
+        }
+
         private string CatalogUrl()
         {
             return $"https://api.audible{GetTld(GetRegion())}/1.0/catalog/products";
@@ -308,6 +313,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 AuthorForeignId = authors.FirstOrDefault()?.Value<string>("asin"),
                 Description = product.Value<string>("publisher_summary") ?? product.Value<string>("merchandising_summary"),
                 CoverUrl = (product["product_images"] as JObject)?.Value<string>("500"),
+                Url = PageUrl(asin),
                 Asin = asin,
                 Publisher = product.Value<string>("publisher_name"),
                 Language = product.Value<string>("language").CanonicalizeLanguage(),
@@ -335,6 +341,7 @@ namespace NzbDrone.Core.MetadataSource.Providers
                 Subtitle = item.Value<string>("subtitle"),
                 Description = item.Value<string>("summary"),
                 CoverUrl = item.Value<string>("image"),
+                Url = PageUrl(asin),
                 Asin = asin,
                 Isbn = isbn?.Length == 10 ? isbn : null,
                 Isbn13 = isbn?.Length == 13 ? isbn : null,

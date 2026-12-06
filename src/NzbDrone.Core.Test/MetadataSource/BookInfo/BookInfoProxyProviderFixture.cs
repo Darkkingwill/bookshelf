@@ -135,6 +135,19 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
             book.ForeignBookId.Should().Be("70490015");
         }
 
+        // The search page links every result to its page.
+        [Test]
+        public void should_link_provider_results_to_the_providers_page()
+        {
+            _providers.Setup(x => x.SearchBooks("hardcover", "hunting wives"))
+                .Returns(new List<MetadataSearchResult> { new MetadataSearchResult { ProviderKey = "hardcover", ForeignId = "626398", Title = "The Hunting Wives", Url = "https://hardcover.app/books/the-hunting-wives", Authors = new List<string> { "May Cobb" } } });
+
+            var book = Subject.SearchForNewEntity("hunting wives", "hardcover").OfType<Book>().Should().ContainSingle().Subject;
+
+            book.Links.Should().ContainSingle(l => l.Url == "https://hardcover.app/books/the-hunting-wives" && l.Name == "Hardcover");
+            book.Editions.Value.Single().Links.Should().ContainSingle(l => l.Url == "https://hardcover.app/books/the-hunting-wives");
+        }
+
         private void GivenProxyCanOnlySearch(params (int BookId, int WorkId)[] hits)
         {
             Mocker.GetMock<IGoodreadsSearchProxy>()
@@ -171,6 +184,24 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
             books.Should().ContainSingle(b => b.ForeignBookId == "70490015");
             books[0].Author.Value.Metadata.Value.MetadataSource.Should().Be("goodreads");
             _providers.Verify(x => x.SearchBooks(It.IsAny<string>()), Times.Never());
+
+            ExceptionVerification.IgnoreWarns();
+        }
+
+        [TestCase("hardcover:626398", 15229)]
+        [TestCase("123", 0)]
+        public void should_show_a_goodreads_result_as_owned_when_it_was_added_from_a_provider(string libraryId, int expectedId)
+        {
+            GivenProxyCanOnlySearch((45714854, 70490015));
+            GivenGoodreadsBook("45714854", "70490015", "The Hunting Wives");
+
+            Mocker.GetMock<IAuthorService>().Setup(x => x.FindByName("May Cobb")).Returns(LibraryAuthor("hardcover:author:235490"));
+            Mocker.GetMock<IBookService>().Setup(x => x.FindByTitle(9, "The Hunting Wives")).Returns(new Book { Id = 15229, ForeignBookId = libraryId, TitleSlug = "slug" });
+
+            var results = Subject.SearchForNewEntity("the hunting wives");
+
+            results.OfType<Book>().Should().ContainSingle().Which.Id.Should().Be(expectedId);
+            results.OfType<Author>().Should().ContainSingle().Which.Id.Should().Be(expectedId == 0 ? 0 : 763);
 
             ExceptionVerification.IgnoreWarns();
         }

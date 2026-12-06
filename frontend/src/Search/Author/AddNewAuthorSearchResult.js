@@ -89,6 +89,8 @@ class AddNewAuthorSearchResult extends Component {
       isNewAddAuthorModalOpen
     } = this.state;
 
+    const externalUrl = links?.[0]?.url;
+
     const linkProps = isExistingAuthor ? { to: `/author/${titleSlug}` } : { onPress: this.onPress };
 
     const endedString = 'Deceased';
@@ -147,17 +149,21 @@ class AddNewAuthorSearchResult extends Component {
                     null
                 }
 
-                <Link
-                  className={styles.mbLink}
-                  to={`${links[0].url}`}
-                  onPress={this.onMBLinkPress}
-                >
-                  <Icon
-                    className={styles.mbLinkIcon}
-                    name={icons.EXTERNAL_LINK}
-                    size={28}
-                  />
-                </Link>
+                {
+                  externalUrl ?
+                    <Link
+                      className={styles.mbLink}
+                      to={externalUrl}
+                      onPress={this.onMBLinkPress}
+                    >
+                      <Icon
+                        className={styles.mbLinkIcon}
+                        name={icons.EXTERNAL_LINK}
+                        size={28}
+                      />
+                    </Link> :
+                    null
+                }
               </div>
             </div>
 

@@ -54,6 +54,7 @@ namespace NzbDrone.Core.Test.MetadataSource.Providers
             book.Title.Should().Be("Ex-Patriots");
             book.Authors.Should().Equal("Peter Clines");
             book.AuthorForeignId.Should().Be("B001K8A7WG");
+            book.Url.Should().Be("https://www.audible.com/pd/B0057YOIYI");
             book.Language.Should().Be("eng");
             book.ReleaseDate.Should().Be(new DateTime(2011, 9, 27));
             book.Series.SeriesTitle.Should().Be("Ex-Heroes");

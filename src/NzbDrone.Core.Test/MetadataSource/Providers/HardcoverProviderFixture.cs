@@ -62,7 +62,7 @@ namespace NzbDrone.Core.Test.MetadataSource.Providers
         {
             GivenResponse("{\"data\":{\"search\":{\"results\":{\"hits\":[{\"document\":{\"id\":\"626398\",\"slug\":\"the-hunting-wives\",\"title\":\"The Hunting Wives\",\"author_names\":[\"May Cobb\"]," + fields + "}}]}}}}");
 
-            Subject.SearchBooks("the hunting wives").Should().ContainSingle(x => x.Title == "The Hunting Wives");
+            Subject.SearchBooks("the hunting wives").Should().ContainSingle(x => x.Title == "The Hunting Wives" && x.Url == "https://hardcover.app/books/the-hunting-wives");
         }
 
         [Test]
