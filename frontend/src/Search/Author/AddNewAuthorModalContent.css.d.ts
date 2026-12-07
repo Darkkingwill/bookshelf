@@ -13,6 +13,7 @@ interface CssExports {
   'searchForMissingBooksInput': string;
   'searchForMissingBooksLabel': string;
   'searchForMissingBooksLabelContainer': string;
+  'source': string;
   'year': string;
 }
 export const cssExports: CssExports;

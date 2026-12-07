@@ -29,6 +29,10 @@
   font-size: 20px;
 }
 
+.source {
+  margin: 5px 0 15px;
+}
+
 .overview {
   margin-bottom: 30px;
   max-height: 230px;

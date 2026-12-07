@@ -12,6 +12,7 @@ import { kinds } from 'Helpers/Props';
 import stripHtml from 'Utilities/String/stripHtml';
 import translate from 'Utilities/String/translate';
 import AddAuthorOptionsForm from '../Common/AddAuthorOptionsForm.js';
+import MetadataSourceLabel from '../Common/MetadataSourceLabel';
 import styles from './AddNewBookModalContent.css';
 
 class AddNewBookModalContent extends Component {
@@ -43,6 +44,7 @@ class AddNewBookModalContent extends Component {
 
   render() {
     const {
+      foreignBookId,
       bookTitle,
       seriesTitle,
       authorName,
@@ -95,6 +97,10 @@ class AddNewBookModalContent extends Component {
 
               <div>
                 <span className={styles.authorName}> By: {authorName}</span>
+              </div>
+
+              <div className={styles.source}>
+                <MetadataSourceLabel foreignId={foreignBookId} />
               </div>
 
               {
@@ -152,6 +158,7 @@ class AddNewBookModalContent extends Component {
 }
 
 AddNewBookModalContent.propTypes = {
+  foreignBookId: PropTypes.string.isRequired,
   bookTitle: PropTypes.string.isRequired,
   seriesTitle: PropTypes.string,
   authorName: PropTypes.string.isRequired,

@@ -11,6 +11,7 @@ import ModalHeader from 'Components/Modal/ModalHeader';
 import { kinds } from 'Helpers/Props';
 import translate from 'Utilities/String/translate';
 import AddAuthorOptionsForm from '../Common/AddAuthorOptionsForm.js';
+import MetadataSourceLabel from '../Common/MetadataSourceLabel';
 import styles from './AddNewAuthorModalContent.css';
 
 class AddNewAuthorModalContent extends Component {
@@ -42,6 +43,7 @@ class AddNewAuthorModalContent extends Component {
 
   render() {
     const {
+      foreignAuthorId,
       authorName,
       disambiguation,
       overview,
@@ -81,6 +83,10 @@ class AddNewAuthorModalContent extends Component {
                 !!disambiguation &&
                   <span className={styles.disambiguation}>({disambiguation})</span>
               }
+
+              <div className={styles.source}>
+                <MetadataSourceLabel foreignId={foreignAuthorId} />
+              </div>
 
               {
                 overview ?
@@ -133,6 +139,7 @@ class AddNewAuthorModalContent extends Component {
 }
 
 AddNewAuthorModalContent.propTypes = {
+  foreignAuthorId: PropTypes.string.isRequired,
   authorName: PropTypes.string.isRequired,
   disambiguation: PropTypes.string,
   overview: PropTypes.string,

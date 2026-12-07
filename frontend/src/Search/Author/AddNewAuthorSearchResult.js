@@ -11,6 +11,7 @@ import dimensions from 'Styles/Variables/dimensions';
 import fonts from 'Styles/Variables/fonts';
 import stripHtml from 'Utilities/String/stripHtml';
 import translate from 'Utilities/String/translate';
+import MetadataSourceLabel from '../Common/MetadataSourceLabel';
 import AddNewAuthorModal from './AddNewAuthorModal';
 import styles from './AddNewAuthorSearchResult.css';
 
@@ -189,6 +190,8 @@ class AddNewAuthorSearchResult extends Component {
                   </Label> :
                   null
               }
+
+              <MetadataSourceLabel foreignId={foreignAuthorId} />
             </div>
 
             <div
