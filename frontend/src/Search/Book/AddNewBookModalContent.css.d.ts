@@ -21,6 +21,7 @@ interface CssExports {
   'searchForNewBookLabel': string;
   'searchForNewBookLabelContainer': string;
   'series': string;
+  'source': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

@@ -12,6 +12,7 @@ import dimensions from 'Styles/Variables/dimensions';
 import fonts from 'Styles/Variables/fonts';
 import stripHtml from 'Utilities/String/stripHtml';
 import translate from 'Utilities/String/translate';
+import MetadataSourceLabel from '../Common/MetadataSourceLabel';
 import AddNewBookModal from './AddNewBookModal';
 import styles from './AddNewBookSearchResult.css';
 
@@ -92,6 +93,9 @@ class AddNewBookSearchResult extends Component {
     } = this.state;
 
     const externalUrl = editions?.[0]?.links?.[0]?.url;
+
+    // A book that is already in the library has the library's id here, the edition keeps the id it was found by.
+    const sourceId = editions?.[0]?.foreignEditionId ?? foreignBookId;
 
     const linkProps = isExistingBook ? { to: `/book/${titleSlug}` } : { onPress: this.onPress };
 
@@ -179,6 +183,7 @@ class AddNewBookSearchResult extends Component {
                   </Label>
               }
 
+              <MetadataSourceLabel foreignId={sourceId} />
             </div>
 
             <div
