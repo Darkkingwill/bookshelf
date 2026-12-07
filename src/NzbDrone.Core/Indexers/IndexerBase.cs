@@ -72,6 +72,11 @@ namespace NzbDrone.Core.Indexers
         public abstract Task<IList<ReleaseInfo>> Fetch(AuthorSearchCriteria searchCriteria);
         public abstract HttpRequest GetDownloadRequest(string link);
 
+        // Called with the answer to the request above, for indexers that learn something from it.
+        public virtual void HandleDownloadResponse(HttpResponse response)
+        {
+        }
+
         protected virtual IList<ReleaseInfo> CleanupReleases(IEnumerable<ReleaseInfo> releases)
         {
             var result = releases.DistinctBy(v => v.Guid).ToList();

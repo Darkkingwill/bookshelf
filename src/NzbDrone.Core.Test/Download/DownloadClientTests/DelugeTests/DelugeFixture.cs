@@ -8,6 +8,7 @@ using NUnit.Framework;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.Clients.Deluge;
+using NzbDrone.Core.Indexers;
 using NzbDrone.Core.MediaFiles.TorrentInfo;
 using NzbDrone.Test.Common;
 
@@ -210,6 +211,20 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
             var id = await Subject.Download(remoteBook, CreateIndexer());
 
             id.Should().NotBeNullOrEmpty();
+        }
+
+        [Test]
+        public async Task Download_should_hand_the_response_to_the_indexer()
+        {
+            GivenSuccessfulDownload();
+
+            var indexer = new Mock<IIndexer>();
+            indexer.Setup(i => i.GetDownloadRequest(It.IsAny<string>())).Returns<string>(url => new HttpRequest(url));
+            indexer.SetupGet(i => i.Definition).Returns(CreateIndexer().Definition);
+
+            await Subject.Download(CreateRemoteBook(), indexer.Object);
+
+            indexer.Verify(i => i.HandleDownloadResponse(It.Is<HttpResponse>(r => r.Request.Url.FullUri == _downloadUrl)), Times.Once());
         }
 
         [TestCase("magnet:?xt=urn:btih:ZPBPA2P6ROZPKRHK44D5OW6NHXU5Z6KR&tr=udp", "CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951")]

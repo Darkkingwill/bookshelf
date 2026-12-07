@@ -141,6 +141,8 @@ namespace NzbDrone.Core.Download
                     .ExecuteAsync(static async (state, _) => await state._httpClient.GetAsync(state.request), (_httpClient, request))
                     .ConfigureAwait(false);
 
+                indexer?.HandleDownloadResponse(response);
+
                 if (response.StatusCode == HttpStatusCode.MovedPermanently ||
                     response.StatusCode == HttpStatusCode.Found ||
                     response.StatusCode == HttpStatusCode.SeeOther)

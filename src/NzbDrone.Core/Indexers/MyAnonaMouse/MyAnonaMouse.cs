@@ -21,7 +21,7 @@ using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.Indexers.MyAnonaMouse
 {
-    public class MyAnonaMouse : HttpIndexerBase<MyAnonaMouseSettings>
+    public class MyAnonaMouse : HttpIndexerBase<MyAnonaMouseSettings>, IKeepSessionAlive
     {
         public override string Name => "MyAnonaMouse";
         public override DownloadProtocol Protocol => DownloadProtocol.Torrent;
@@ -125,6 +125,81 @@ namespace NzbDrone.Core.Indexers.MyAnonaMouse
             {
                 CookiesUpdater = UpdateCookiesInternal
             };
+        }
+
+        public override HttpRequest GetDownloadRequest(string link)
+        {
+            var request = base.GetDownloadRequest(link);
+
+            // Without this a download only works while the HTTP client still remembers the cookie of a recent search.
+            // A download can be redirected, and the session id is not for other sites.
+            if (IsOwnUrl(request.Url))
+            {
+                request.Cookies["mam_id"] = Settings.MamId;
+            }
+
+            return request;
+        }
+
+        public override void HandleDownloadResponse(HttpResponse response)
+        {
+            if (!IsOwnUrl(response.Request.Url))
+            {
+                return;
+            }
+
+            try
+            {
+                UpdateCookiesInternal(response.GetCookies(), null);
+            }
+            catch (Exception ex)
+            {
+                // The torrent itself arrived, so this is no reason to fail the download.
+                _logger.Warn(ex, "Couldn't save the new MyAnonaMouse session id sent with a download.");
+            }
+        }
+
+        public void KeepSessionAlive()
+        {
+            if (Settings.MamId.IsNullOrWhiteSpace())
+            {
+                return;
+            }
+
+            var request = new HttpRequestBuilder(Settings.BaseUrl.Trim('/'))
+                .Resource("/jsonLoad.php")
+                .Accept(HttpAccept.Json)
+                .SetCookies(GetCookiesDictionary())
+                .Build();
+
+            // A session that isn't accepted can be sent to the login page, which is not an answer.
+            request.AllowAutoRedirect = false;
+            request.SuppressHttpError = true;
+
+            var response = _httpClient.Execute(request);
+
+            if (response.StatusCode == HttpStatusCode.Forbidden || response.HasHttpRedirect)
+            {
+                _logger.Warn("MyAnonaMouse no longer accepts the saved session ({0}). Create a new one on the site and paste it into the indexer's settings.", response.StatusCode);
+                return;
+            }
+
+            if (response.StatusCode != HttpStatusCode.OK || !response.Content.TrimStart().StartsWith('{'))
+            {
+                _logger.Warn("MyAnonaMouse gave no usable answer to the session check ({0}); trying again next time.", response.StatusCode);
+                return;
+            }
+
+            UpdateCookiesInternal(response.GetCookies(), null);
+
+            _logger.Debug("MyAnonaMouse session is still good.");
+        }
+
+        private bool IsOwnUrl(HttpUri url)
+        {
+            var baseUrl = new HttpUri(Settings.BaseUrl);
+
+            return url.Scheme == baseUrl.Scheme && string.Equals(url.Host, baseUrl.Host, StringComparison.OrdinalIgnoreCase);
         }
 
         private IDictionary<string, string> GetCookiesDictionary()
