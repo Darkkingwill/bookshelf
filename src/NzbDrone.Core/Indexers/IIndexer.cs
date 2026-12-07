@@ -17,5 +17,6 @@ namespace NzbDrone.Core.Indexers
         Task<IList<ReleaseInfo>> Fetch(BookSearchCriteria searchCriteria);
         Task<IList<ReleaseInfo>> Fetch(AuthorSearchCriteria searchCriteria);
         HttpRequest GetDownloadRequest(string link);
+        void HandleDownloadResponse(HttpResponse response);
     }
 }
