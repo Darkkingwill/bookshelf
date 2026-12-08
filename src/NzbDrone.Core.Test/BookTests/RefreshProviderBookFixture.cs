@@ -26,7 +26,7 @@ namespace NzbDrone.Core.Test.BookTests
 
             Mocker.GetMock<IMediaFileService>().Setup(x => x.GetFilesByBook(It.IsAny<int>())).Returns(new List<BookFile>());
             Mocker.GetMock<IEditionService>().Setup(x => x.GetEditionsForRefresh(It.IsAny<int>(), It.IsAny<List<string>>())).Returns(new List<Edition>());
-            Mocker.GetMock<IProvideAuthorInfo>().Setup(x => x.GetAuthorInfo("58", true, It.IsAny<string>())).Returns(_author);
+            Mocker.GetMock<IProvideAuthorInfo>().Setup(x => x.GetAuthorInfo("58", true, It.IsAny<string>(), It.IsAny<bool>())).Returns(_author);
         }
 
         private Book GivenBook(int id, string foreignId, string title)

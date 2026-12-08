@@ -409,6 +409,38 @@ namespace NzbDrone.Core.Test.Profiles.Metadata
             return Subject.FilterBooks(author, 1).Select(b => b.Title).ToList();
         }
 
+        // Goodreads' own feed has no languages, so an "English only" profile would drop every book.
+        [Test]
+        public void FilterBooks_should_go_by_the_language_we_know_when_the_source_gives_none()
+        {
+            Book GivenBook(string id, string language) => new Book
+            {
+                ForeignBookId = id,
+                Title = id,
+                Editions = new List<Edition> { new Edition { ForeignEditionId = "e" + id, Language = language } }
+            };
+
+            var known = GivenBook("known", "eng");
+            known.Id = 1;
+            var edition = known.Editions.Value.Single();
+            edition.BookId = 1;
+
+            var author = new Author
+            {
+                Metadata = new AuthorMetadata { ForeignAuthorId = "204214" },
+                Series = new List<Series>(),
+                Books = new List<Book> { GivenBook("known", null), GivenBook("unknown", null) }
+            };
+
+            Mocker.GetMock<IMetadataProfileRepository>().Setup(s => s.Get(1)).Returns(new MetadataProfile { Id = 1, AllowedLanguages = "eng", Ignored = new List<string>() });
+            Mocker.GetMock<IAuthorService>().Setup(s => s.FindById("204214")).Returns(new Author { Id = 5, AuthorMetadataId = 6 });
+            Mocker.GetMock<IBookService>().Setup(s => s.GetBooksByAuthorMetadataId(6)).Returns(new List<Book> { known });
+            Mocker.GetMock<IEditionService>().Setup(s => s.GetEditionsByAuthor(5)).Returns(new List<Edition> { edition });
+            Mocker.GetMock<IMediaFileService>().Setup(s => s.GetFilesByAuthor(5)).Returns(new List<BookFile>());
+
+            CollectionAssert.AreEqual(new[] { "known" }, Subject.FilterBooks(author, 1).Select(b => b.Title));
+        }
+
         [Test]
         public void FilterBooks_should_keep_works_with_no_page_data_when_there_is_no_minimum()
         {

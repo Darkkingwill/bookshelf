@@ -16,6 +16,7 @@ using NzbDrone.Core.MediaFiles.Commands;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.MetadataSource.Providers;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.RootFolders;
@@ -46,6 +47,7 @@ namespace NzbDrone.Core.Books
         private readonly IMonitorNewBookService _monitorNewBookService;
         private readonly IConfigService _configService;
         private readonly IImportListExclusionService _importListExclusionService;
+        private readonly IFillMissingBookInfo _fillMissingBookInfo;
         private readonly Logger _logger;
 
         public RefreshAuthorService(IProvideAuthorInfo authorInfo,
@@ -64,6 +66,7 @@ namespace NzbDrone.Core.Books
                                     IMonitorNewBookService monitorNewBookService,
                                     IConfigService configService,
                                     IImportListExclusionService importListExclusionService,
+                                    IFillMissingBookInfo fillMissingBookInfo,
                                     Logger logger)
         : base(logger, authorMetadataService)
         {
@@ -82,16 +85,18 @@ namespace NzbDrone.Core.Books
             _monitorNewBookService = monitorNewBookService;
             _configService = configService;
             _importListExclusionService = importListExclusionService;
+            _fillMissingBookInfo = fillMissingBookInfo;
             _logger = logger;
         }
 
-        private Author GetSkyhookData(Author author)
+        // Only a new author is better off with a poorer source than with none.
+        private Author GetSkyhookData(Author author, bool isNew)
         {
             var foreignId = author.ForeignAuthorId;
 
             try
             {
-                return _authorInfo.GetAuthorInfo(foreignId, true, author.Metadata.Value.MetadataSource);
+                return _authorInfo.GetAuthorInfo(foreignId, true, author.Metadata.Value.MetadataSource, isNew);
             }
             catch (AuthorNotFoundException)
             {
@@ -418,12 +423,25 @@ namespace NzbDrone.Core.Books
             {
                 try
                 {
-                    var data = GetSkyhookData(author);
+                    var data = GetSkyhookData(author, isNew);
                     updated |= RefreshEntityInfo(author, null, data, true, false, null);
+                }
+                catch (BookInfoException e)
+                {
+                    _logger.Debug(e, "No complete info for {0}", author);
+                    _logger.ProgressInfo("The metadata source can't be asked right now, keeping the info {0} already has", author.Name);
+
+                    // The folder can still be scanned.
+                    updated = true;
                 }
                 catch (Exception e)
                 {
                     _logger.Error(e, "Couldn't refresh info for {0}", author);
+                }
+
+                if (trigger == CommandTrigger.Manual)
+                {
+                    _fillMissingBookInfo.FillAuthor(author.Id);
                 }
             }
 
@@ -468,7 +486,7 @@ namespace NzbDrone.Core.Books
                         try
                         {
                             LogProgress(author);
-                            var data = GetSkyhookData(author);
+                            var data = GetSkyhookData(author, false);
                             updated |= RefreshEntityInfo(author, null, data, manualTrigger, false, message.LastStartTime);
                         }
                         catch (Exception e)

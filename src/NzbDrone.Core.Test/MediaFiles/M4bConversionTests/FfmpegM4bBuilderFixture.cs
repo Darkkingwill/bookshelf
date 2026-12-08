@@ -18,6 +18,7 @@ namespace NzbDrone.Core.Test.MediaFiles.M4bConversionTests
                 AlbumArtist = "Andy Weir",
                 Year = 2011,
                 Narrator = "R. C. Bray",
+                Genres = new List<string> { "Audiobook", "Horror", "Mystery, Thriller & Suspense" },
                 Description = "Six days ago, astronaut Mark Watney became one of the first people to walk on Mars."
             };
         }
@@ -39,7 +40,7 @@ namespace NzbDrone.Core.Test.MediaFiles.M4bConversionTests
             file.Should().Contain("composer=R. C. Bray");
             file.Should().Contain("description=Six days ago");
             file.Should().Contain("synopsis=Six days ago");
-            file.Should().Contain("genre=Audiobook");
+            file.Should().Contain("genre=Horror\\; Mystery, Thriller & Suspense");
             file.Should().Contain("START=0");
             file.Should().Contain("END=1000");
             file.Should().Contain("START=1000");

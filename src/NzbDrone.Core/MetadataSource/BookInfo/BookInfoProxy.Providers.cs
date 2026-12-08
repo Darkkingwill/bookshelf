@@ -227,13 +227,19 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                    metadataSource.Equals(GoodreadsProxySource, StringComparison.OrdinalIgnoreCase);
         }
 
-        private Author GetGoodreadsProxyAuthorInfo(string foreignAuthorId)
+        private Author GetGoodreadsProxyAuthorInfo(string foreignAuthorId, bool allowPartial)
         {
             Author author;
 
             try
             {
                 author = PollAuthor(foreignAuthorId);
+            }
+            catch (Exception ex) when (!allowPartial)
+            {
+                // Goodreads' own feed has no genres or languages, few series and one edition per book. For an author
+                // who is already in the library that takes away more than it adds.
+                throw new BookInfoException("The metadata proxy could not supply author {0}", ex, foreignAuthorId);
             }
             catch (Exception ex)
             {
@@ -243,7 +249,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
                 // treats "not found" as the author being gone - an author with no files is deleted.
                 // So only Goodreads' own answer to the same id is allowed to say that.
                 _logger.Warn(ex, "Local metadata proxy could not supply author {0}, falling back to Goodreads directly", foreignAuthorId);
-                author = GetAuthorInfoFromSource("goodreads", foreignAuthorId);
+                author = GetAuthorInfoFromSource("goodreads", foreignAuthorId, true);
             }
 
             // Whichever path resolved it, keep the pin so later refreshes route back here.
@@ -251,11 +257,11 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             return author;
         }
 
-        private Author GetAuthorInfoFromSource(string metadataSource, string foreignAuthorId)
+        private Author GetAuthorInfoFromSource(string metadataSource, string foreignAuthorId, bool allowPartial)
         {
             if (IsGoodreadsProxySource(metadataSource))
             {
-                return GetGoodreadsProxyAuthorInfo(foreignAuthorId);
+                return GetGoodreadsProxyAuthorInfo(foreignAuthorId, allowPartial);
             }
 
             if (metadataSource.Equals("goodreads", StringComparison.OrdinalIgnoreCase))

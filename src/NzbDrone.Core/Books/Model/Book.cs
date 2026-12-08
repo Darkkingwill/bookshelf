@@ -84,6 +84,16 @@ namespace NzbDrone.Core.Books
             CleanTitle = other.CleanTitle;
         }
 
+        // Only what is missing here; nothing this book already says is changed.
+        public void FillBlanksFrom(Book other)
+        {
+            ReleaseDate ??= other.ReleaseDate;
+            Links = Links?.Count > 0 ? Links : other.Links;
+            Genres = Genres?.Count > 0 ? Genres : other.Genres;
+            RelatedBooks = RelatedBooks?.Count > 0 ? RelatedBooks : other.RelatedBooks;
+            Ratings = Ratings?.Votes > 0 ? Ratings : other.Ratings;
+        }
+
         public override void UseDbFieldsFrom(Book other)
         {
             Id = other.Id;

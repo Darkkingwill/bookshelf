@@ -80,6 +80,23 @@ namespace NzbDrone.Core.Test.MetadataSource.BookInfo
             ExceptionVerification.IgnoreWarns();
         }
 
+        [TestCase(HttpStatusCode.InternalServerError)]
+        [TestCase(HttpStatusCode.NotFound)]
+        public void should_not_fall_back_to_goodreads_direct_when_only_complete_info_will_do(HttpStatusCode status)
+        {
+            GivenProxyResponds(status);
+            GivenGoodreadsDirectHasAuthor();
+
+            Action act = () => Subject.GetAuthorInfo("3389", false, "goodreads-proxy", false);
+
+            act.Should().Throw<BookInfoException>();
+
+            Mocker.GetMock<IGoodreadsProxy>()
+                .Verify(x => x.GetAuthorInfo(It.IsAny<long>(), It.IsAny<bool>()), Times.Never());
+
+            ExceptionVerification.IgnoreWarns();
+        }
+
         // A refresh treats "author not found" as the author being gone (deleted if it has no files), so
         // a miss in the proxy must not be the last word - Goodreads gets asked about the same id.
         [Test]

@@ -118,7 +118,7 @@ namespace NzbDrone.Core.MediaFiles
                 OriginalReleaseDate = book.ReleaseDate,
                 OriginalYear = (uint)(book.ReleaseDate?.Year ?? 0),
                 Publisher = edition.Publisher,
-                Genres = new[] { "Audiobook" },
+                Genres = AudiobookTagText.Genres(book.Genres),
                 Narrator = FindNarrator(book, fileTags.Narrator),
                 Description = AudiobookTagText.CleanDescription(edition.Overview),
                 ImageFile = imageFile,
