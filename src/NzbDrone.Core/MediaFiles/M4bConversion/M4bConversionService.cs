@@ -209,7 +209,8 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
                 AlbumArtist = authorName,
                 Year = PickYear(book.ReleaseDate, edition.ReleaseDate),
                 Description = CleanDescription(edition.Overview),
-                Narrator = FindNarrator(book, authorName, orderedFiles)
+                Narrator = FindNarrator(book, authorName, orderedFiles),
+                Genres = book.Genres
             };
         }
 

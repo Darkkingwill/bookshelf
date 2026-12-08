@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Linq;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
@@ -71,6 +73,22 @@ namespace NzbDrone.Core.Test.MusicTests
         }
 
         [Test]
+        public void should_fill_in_missing_info_before_the_author_is_refreshed()
+        {
+            var calls = new List<string>();
+
+            GivenBooks(_book.Id);
+            Mocker.GetMock<IFillMissingBookInfo>().Setup(s => s.Fill(_book.Id)).Callback(() => calls.Add("fill"));
+            Mocker.GetMock<IManageCommandQueue>()
+                .Setup(q => q.Push(It.IsAny<RefreshAuthorCommand>(), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()))
+                .Callback(() => calls.Add("refresh"));
+
+            Subject.HandleAsync(new BookAddedEvent(_book));
+
+            calls.Should().Equal("fill", "refresh");
+        }
+
+        [Test]
         public void should_refresh_an_author_with_no_other_books()
         {
             GivenBooks(_book.Id);
@@ -109,7 +127,7 @@ namespace NzbDrone.Core.Test.MusicTests
         private void VerifyAuthorRefresh(Times times)
         {
             Mocker.GetMock<IManageCommandQueue>().Verify(
-                q => q.Push(It.Is<RefreshAuthorCommand>(c => c.AuthorId == _author.Id), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()),
+                q => q.Push(It.Is<RefreshAuthorCommand>(c => c.AuthorId == _author.Id && c.IsNewAuthor), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()),
                 times);
         }
     }

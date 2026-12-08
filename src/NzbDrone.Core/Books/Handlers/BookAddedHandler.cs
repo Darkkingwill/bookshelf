@@ -15,6 +15,7 @@ namespace NzbDrone.Core.Books
     {
         private readonly IBookService _bookService;
         private readonly IBookAddedService _bookAddedService;
+        private readonly IFillMissingBookInfo _fillMissingBookInfo;
         private readonly IMapCoversToLocal _mediaCoverService;
         private readonly IConfigService _configService;
         private readonly IManageCommandQueue _commandQueueManager;
@@ -22,6 +23,7 @@ namespace NzbDrone.Core.Books
 
         public BookAddedHandler(IBookService bookService,
                                 IBookAddedService bookAddedService,
+                                IFillMissingBookInfo fillMissingBookInfo,
                                 IMapCoversToLocal mediaCoverService,
                                 IConfigService configService,
                                 IManageCommandQueue commandQueueManager,
@@ -29,6 +31,7 @@ namespace NzbDrone.Core.Books
         {
             _bookService = bookService;
             _bookAddedService = bookAddedService;
+            _fillMissingBookInfo = fillMissingBookInfo;
             _mediaCoverService = mediaCoverService;
             _configService = configService;
             _commandQueueManager = commandQueueManager;
@@ -45,10 +48,13 @@ namespace NzbDrone.Core.Books
             var book = message.Book;
             var author = book.Author.Value;
 
+            // Before anything else, so that an import finds it all and a refresh doesn't save the book at the same time.
+            _fillMissingBookInfo.Fill(book.Id);
+
             // A new author still needs their own details, and the refresh leads to the add options being applied.
             if (author.AddOptions != null || _bookService.GetBooksByAuthor(author.Id).All(x => x.Id == book.Id))
             {
-                _commandQueueManager.Push(new RefreshAuthorCommand(author.Id));
+                _commandQueueManager.Push(new RefreshAuthorCommand(author.Id, true));
                 return;
             }
 

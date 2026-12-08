@@ -209,6 +209,26 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
+        public void should_write_several_genres_and_find_nothing_left_to_change()
+        {
+            var wanted = NewTags(new AudioTag(_path));
+            wanted.Genres = new[] { "Horror", "Mystery, Thriller & Suspense" };
+
+            wanted.Write(_path);
+
+            new AudioTag(_path).Genres.Should().Equal("Horror", "Mystery, Thriller & Suspense");
+            new AudioTag(_path).Diff(wanted).Keys.Should().NotContain("Genres");
+        }
+
+        [Test]
+        public void should_use_the_first_three_real_genres()
+        {
+            AudiobookTagText.Genres(new[] { "Audiobook", "none", "Horror", "horror", "Fiction", "Fantasy", "Thriller" }).Should().Equal("Horror", "Fiction", "Fantasy");
+            AudiobookTagText.Genres(new[] { "none" }).Should().Equal("Audiobook");
+            AudiobookTagText.Genres(null).Should().Equal("Audiobook");
+        }
+
+        [Test]
         public void should_leave_the_audio_chapters_and_cover_untouched()
         {
             var before = new AudioTag(_path);

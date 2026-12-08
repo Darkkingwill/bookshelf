@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -13,10 +14,26 @@ namespace NzbDrone.Core.MediaFiles
     {
         private const int MinimumDescriptionLength = 40;
         private const int MaximumDescriptionLength = 4000;
+        private const int MaximumGenres = 3;
+
+        private static readonly HashSet<string> PlaceholderGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Audiobook", "Audiobooks", "none", "N/A" };
 
         private static readonly Regex NarratorRegex = new Regex(@"narrated by\s+(?<narrator>[^\[\(]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex HtmlTagRegex = new Regex(@"<[^>]+>", RegexOptions.Compiled);
         private static readonly Regex WhitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
+
+        // Up to three real genres. "Audiobook" is a shelf on Goodreads, and the only thing left to say without any.
+        public static string[] Genres(IEnumerable<string> genres)
+        {
+            var real = (genres ?? Enumerable.Empty<string>())
+                .Where(x => x.IsNotNullOrWhiteSpace() && !PlaceholderGenres.Contains(x.Trim()))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(MaximumGenres)
+                .ToArray();
+
+            return real.Any() ? real : new[] { "Audiobook" };
+        }
 
         // Release titles look like "Title by Author, narrated by Jane Doe [ENG / M4B]".
         public static string ParseNarrator(string releaseTitle)
@@ -53,7 +70,7 @@ namespace NzbDrone.Core.MediaFiles
             text = WebUtility.HtmlDecode(text);
             text = WhitespaceRegex.Replace(text, " ").Trim();
 
-            return text.Length >= MinimumDescriptionLength ? text.Substring(0, System.Math.Min(text.Length, MaximumDescriptionLength)) : null;
+            return text.Length >= MinimumDescriptionLength ? text.Substring(0, Math.Min(text.Length, MaximumDescriptionLength)) : null;
         }
     }
 }

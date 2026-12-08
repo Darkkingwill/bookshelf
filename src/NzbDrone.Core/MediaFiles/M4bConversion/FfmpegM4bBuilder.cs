@@ -155,7 +155,7 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
             AppendTag(sb, "composer", tags?.Narrator);
             AppendTag(sb, "description", tags?.Description);
             AppendTag(sb, "synopsis", tags?.Description);
-            AppendTag(sb, "genre", "Audiobook");
+            AppendTag(sb, "genre", string.Join("; ", AudiobookTagText.Genres(tags?.Genres)));
 
             double cursor = 0;
 

@@ -151,6 +151,29 @@ namespace NzbDrone.Core.Profiles.Metadata
 
             _logger.Trace($"Filtering:\n{remoteBooks.Select(x => x.ToString()).Join("\n")}");
 
+            // A source that leaves out the language or the date would have books we know them for filtered out.
+            foreach (var book in remoteBooks)
+            {
+                var localBook = localBooks.FirstOrDefault(x => x.ForeignBookId == book.ForeignBookId);
+
+                if (localBook == null)
+                {
+                    continue;
+                }
+
+                book.FillBlanksFrom(localBook);
+
+                foreach (var edition in book.Editions.Value)
+                {
+                    var localEdition = localBook.Editions.Value.FirstOrDefault(x => x.ForeignEditionId == edition.ForeignEditionId);
+
+                    if (localEdition != null)
+                    {
+                        edition.FillBlanksFrom(localEdition);
+                    }
+                }
+            }
+
             var hash = new HashSet<Book>(remoteBooks);
             var titles = new HashSet<string>(remoteBooks.Select(x => x.Title));
 

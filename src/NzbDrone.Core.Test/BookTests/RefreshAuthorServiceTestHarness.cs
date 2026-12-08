@@ -31,6 +31,7 @@ namespace NzbDrone.Core.Test.BookTests
                                                IMonitorNewBookService monitorNewBookService,
                                                IConfigService configService,
                                                IImportListExclusionService importListExclusionService,
+                                               IFillMissingBookInfo fillMissingBookInfo,
                                                Logger logger)
             : base(authorInfo,
                    authorService,
@@ -48,6 +49,7 @@ namespace NzbDrone.Core.Test.BookTests
                    monitorNewBookService,
                    configService,
                    importListExclusionService,
+                   fillMissingBookInfo,
                    logger)
         {
         }

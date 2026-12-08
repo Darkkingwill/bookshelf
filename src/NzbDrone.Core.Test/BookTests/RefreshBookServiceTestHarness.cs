@@ -26,6 +26,7 @@ namespace NzbDrone.Core.Test.BookTests
                                              IEventAggregator eventAggregator,
                                              ICheckIfBookShouldBeRefreshed checkIfBookShouldBeRefreshed,
                                              IMapCoversToLocal mediaCoverService,
+                                             IFillMissingBookInfo fillMissingBookInfo,
                                              Logger logger)
             : base(bookService,
                    authorService,
@@ -41,6 +42,7 @@ namespace NzbDrone.Core.Test.BookTests
                    eventAggregator,
                    checkIfBookShouldBeRefreshed,
                    mediaCoverService,
+                   fillMissingBookInfo,
                    logger)
         {
         }

@@ -6,6 +6,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Books.Commands;
 using NzbDrone.Core.Books.Events;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.History;
 using NzbDrone.Core.ImportLists.Exclusions;
@@ -13,6 +14,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Commands;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.BookInfo;
 using NzbDrone.Core.Profiles.Metadata;
 using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Test.Framework;
@@ -67,7 +69,7 @@ namespace NzbDrone.Core.Test.MusicTests
                 .Returns(_remoteBooks);
 
             Mocker.GetMock<IProvideAuthorInfo>()
-                .Setup(s => s.GetAuthorInfo(It.IsAny<string>(), true, It.IsAny<string>()))
+                .Setup(s => s.GetAuthorInfo(It.IsAny<string>(), true, It.IsAny<string>(), It.IsAny<bool>()))
                 .Callback(() => { throw new AuthorNotFoundException(_author.ForeignAuthorId); });
 
             Mocker.GetMock<IMediaFileService>()
@@ -94,7 +96,7 @@ namespace NzbDrone.Core.Test.MusicTests
         private void GivenNewAuthorInfo(Author author)
         {
             Mocker.GetMock<IProvideAuthorInfo>()
-                .Setup(s => s.GetAuthorInfo(_author.ForeignAuthorId, true, It.IsAny<string>()))
+                .Setup(s => s.GetAuthorInfo(_author.ForeignAuthorId, true, It.IsAny<string>(), It.IsAny<bool>()))
                 .Returns(author);
         }
 
@@ -117,6 +119,57 @@ namespace NzbDrone.Core.Test.MusicTests
             Mocker.GetMock<IAuthorService>(MockBehavior.Strict)
                 .Setup(x => x.UpdateAuthor(It.IsAny<Author>()))
                 .Returns((Author a) => a);
+        }
+
+        private void GivenNoCompleteInfo()
+        {
+            Mocker.GetMock<IProvideAuthorInfo>()
+                .Setup(s => s.GetAuthorInfo(_author.ForeignAuthorId, true, It.IsAny<string>(), false))
+                .Throws(new BookInfoException("The metadata proxy could not supply author"));
+
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.RescanAfterRefresh).Returns(RescanAfterRefreshType.Always);
+        }
+
+        [Test]
+        public void should_leave_the_author_alone_but_still_scan_when_there_is_no_complete_info()
+        {
+            _author.Path = "/media/audiobooks/Joe Hill";
+            GivenNoCompleteInfo();
+
+            Subject.Execute(new RefreshAuthorCommand(_author.Id));
+
+            // The mocks are strict: any other write would have thrown.
+            Mocker.GetMock<IAuthorService>().Verify(s => s.UpdateAuthor(It.IsAny<Author>()), Times.Never());
+            Mocker.GetMock<IAuthorService>().Verify(s => s.DeleteAuthor(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
+            Mocker.GetMock<IRefreshBookService>().VerifyNoOtherCalls();
+            Mocker.GetMock<IRefreshSeriesService>().VerifyNoOtherCalls();
+            Mocker.GetMock<IManageCommandQueue>().Verify(
+                q => q.Push(It.Is<RescanFoldersCommand>(c => c.Folders.Contains(_author.Path)), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()),
+                Times.Once());
+        }
+
+        [TestCase(CommandTrigger.Manual, 1)]
+        [TestCase(CommandTrigger.Scheduled, 0)]
+        public void should_fill_in_missing_info_when_asked_to_refresh_by_hand(CommandTrigger trigger, int times)
+        {
+            GivenNoCompleteInfo();
+
+            Subject.Execute(new RefreshAuthorCommand(_author.Id) { Trigger = trigger });
+
+            Mocker.GetMock<IFillMissingBookInfo>().Verify(s => s.FillAuthor(_author.Id), Times.Exactly(times));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_only_accept_partial_info_for_a_new_author(bool isNew)
+        {
+            GivenAuthorFiles();
+
+            Subject.Execute(new RefreshAuthorCommand(_author.Id, isNew));
+
+            Mocker.GetMock<IProvideAuthorInfo>().Verify(s => s.GetAuthorInfo(_author.ForeignAuthorId, true, It.IsAny<string>(), isNew), Times.Once());
+
+            ExceptionVerification.IgnoreErrors();
         }
 
         [Test]

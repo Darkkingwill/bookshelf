@@ -37,7 +37,7 @@ namespace NzbDrone.Core.Test.MusicTests
         private void GivenValidAuthor(string readarrId)
         {
             Mocker.GetMock<IProvideAuthorInfo>()
-                .Setup(s => s.GetAuthorInfo(readarrId, false, It.IsAny<string>()))
+                .Setup(s => s.GetAuthorInfo(readarrId, false, It.IsAny<string>(), It.IsAny<bool>()))
                 .Returns(_fakeAuthor);
         }
 
@@ -80,7 +80,7 @@ namespace NzbDrone.Core.Test.MusicTests
             };
 
             Mocker.GetMock<IProvideAuthorInfo>()
-                  .Setup(s => s.GetAuthorInfo("audible:author:may-cobb", false, It.IsAny<string>()))
+                  .Setup(s => s.GetAuthorInfo("audible:author:may-cobb", false, It.IsAny<string>(), It.IsAny<bool>()))
                   .Throws(new AuthorNotFoundException("audible:author:may-cobb"));
 
             GivenValidPath();
@@ -140,7 +140,7 @@ namespace NzbDrone.Core.Test.MusicTests
             };
 
             Mocker.GetMock<IProvideAuthorInfo>()
-                  .Setup(s => s.GetAuthorInfo(newAuthor.ForeignAuthorId, false, It.IsAny<string>()))
+                  .Setup(s => s.GetAuthorInfo(newAuthor.ForeignAuthorId, false, It.IsAny<string>(), It.IsAny<bool>()))
                   .Throws(new AuthorNotFoundException(newAuthor.ForeignAuthorId));
 
             Mocker.GetMock<IAddAuthorValidator>()

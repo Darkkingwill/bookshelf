@@ -73,6 +73,23 @@ namespace NzbDrone.Core.Books
             Ratings = other.Ratings;
         }
 
+        // Only what is missing here; nothing this edition already says is changed. Both must be the same edition.
+        public void FillBlanksFrom(Edition other)
+        {
+            Isbn13 = Isbn13.IsNullOrWhiteSpace() ? other.Isbn13 : Isbn13;
+            Asin = Asin.IsNullOrWhiteSpace() ? other.Asin : Asin;
+            Language = Language.IsNullOrWhiteSpace() ? other.Language : Language;
+            Overview = Overview.IsNullOrWhiteSpace() ? other.Overview : Overview;
+            Format = Format.IsNullOrWhiteSpace() ? other.Format : Format;
+            Disambiguation = Disambiguation.IsNullOrWhiteSpace() ? other.Disambiguation : Disambiguation;
+            Publisher = Publisher.IsNullOrWhiteSpace() ? other.Publisher : Publisher;
+            PageCount = PageCount > 0 ? PageCount : other.PageCount;
+            ReleaseDate ??= other.ReleaseDate;
+            Images = Images?.Count > 0 ? Images : other.Images;
+            Links = Links?.Count > 0 ? Links : other.Links;
+            Ratings = Ratings?.Votes > 0 ? Ratings : other.Ratings;
+        }
+
         public override void UseDbFieldsFrom(Edition other)
         {
             Id = other.Id;

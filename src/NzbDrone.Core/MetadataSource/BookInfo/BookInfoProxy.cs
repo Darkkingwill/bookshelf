@@ -92,7 +92,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             return new HashSet<string>(httpResponse.Resource.Ids.Select(x => x.ToString()));
         }
 
-        public Author GetAuthorInfo(string foreignAuthorId, bool useCache = false, string metadataSource = null)
+        public Author GetAuthorInfo(string foreignAuthorId, bool useCache = false, string metadataSource = null, bool allowPartial = true)
         {
             _logger.Debug("Getting Author details GoodreadsId of {0}", foreignAuthorId);
 
@@ -116,7 +116,7 @@ namespace NzbDrone.Core.MetadataSource.BookInfo
             // independently-verified id space (currently just goodreads).
             if (metadataSource.IsNotNullOrWhiteSpace() && !metadataSource.Equals("hardcover", StringComparison.OrdinalIgnoreCase))
             {
-                return GetAuthorInfoFromSource(metadataSource, foreignAuthorId);
+                return GetAuthorInfoFromSource(metadataSource, foreignAuthorId, allowPartial);
             }
 
             try

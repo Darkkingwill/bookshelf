@@ -43,6 +43,7 @@ namespace NzbDrone.Core.Books
         private readonly IEventAggregator _eventAggregator;
         private readonly ICheckIfBookShouldBeRefreshed _checkIfBookShouldBeRefreshed;
         private readonly IMapCoversToLocal _mediaCoverService;
+        private readonly IFillMissingBookInfo _fillMissingBookInfo;
         private readonly Logger _logger;
 
         public RefreshBookService(IBookService bookService,
@@ -59,6 +60,7 @@ namespace NzbDrone.Core.Books
                                   IEventAggregator eventAggregator,
                                   ICheckIfBookShouldBeRefreshed checkIfBookShouldBeRefreshed,
                                   IMapCoversToLocal mediaCoverService,
+                                  IFillMissingBookInfo fillMissingBookInfo,
                                   Logger logger)
         : base(logger, authorMetadataService)
         {
@@ -75,6 +77,7 @@ namespace NzbDrone.Core.Books
             _eventAggregator = eventAggregator;
             _checkIfBookShouldBeRefreshed = checkIfBookShouldBeRefreshed;
             _mediaCoverService = mediaCoverService;
+            _fillMissingBookInfo = fillMissingBookInfo;
             _logger = logger;
         }
 
@@ -226,6 +229,7 @@ namespace NzbDrone.Core.Books
             UpdateResult result;
 
             remote.UseDbFieldsFrom(local);
+            remote.FillBlanksFrom(local);
 
             if (local.Title != (remote.Title ?? "Unknown") ||
                 local.ForeignBookId != remote.ForeignBookId ||
@@ -381,6 +385,11 @@ namespace NzbDrone.Core.Books
             local.BookId = entity.Id;
             local.Book = entity;
 
+            if (local.ForeignEditionId == remote.ForeignEditionId)
+            {
+                remote.FillBlanksFrom(local);
+            }
+
             // Normally already true - that's how the plain id match in GetMatchingExistingChildren
             // found `local` in the first place. But its fallback for a Metadata-Source-switched
             // book matches by which edition holds a file/is monitored, not by id, so `local` can
@@ -507,7 +516,15 @@ namespace NzbDrone.Core.Books
             {
                 var book = _bookService.GetBook(message.BookId.Value);
 
-                RefreshBookInfo(book);
+                try
+                {
+                    RefreshBookInfo(book);
+                }
+                finally
+                {
+                    // Also when the usual source can't be asked: the others may still know what is missing.
+                    _fillMissingBookInfo.Fill(book.Id);
+                }
             }
         }
     }

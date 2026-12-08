@@ -135,6 +135,46 @@ namespace NzbDrone.Core.Books
             return _refreshLinkService.RefreshSeriesBookLinkInfo(localChildren.Added, localChildren.Updated, localChildren.Merged, localChildren.Deleted, localChildren.UpToDate, remoteChildren, forceUpdateFileTags);
         }
 
+        // Goodreads' own feed only names a series in the title of some editions, so one it doesn't mention is unknown
+        // rather than gone. Leave those series out of the refresh, and add the books it leaves out of the others.
+        private List<Series> KeepUnlisted(List<Series> existing, List<Series> remoteSeries, List<Book> books, string foreignAuthorId)
+        {
+            var listed = new List<Series>();
+
+            foreach (var series in existing)
+            {
+                var remote = remoteSeries.FirstOrDefault(x => x.ForeignSeriesId == series.ForeignSeriesId);
+
+                if (remote == null)
+                {
+                    // The same series under another id does replace it, or its books would be in it twice.
+                    if (remoteSeries.Any(x => x.Title == series.Title))
+                    {
+                        listed.Add(series);
+                    }
+
+                    continue;
+                }
+
+                var listedBookIds = remote.LinkItems.Value.Select(x => x.Book.Value.ForeignBookId).ToHashSet();
+
+                foreach (var link in _linkService.GetLinksBySeriesAndAuthor(series.Id, foreignAuthorId))
+                {
+                    var book = books.FirstOrDefault(x => x.Id == link.BookId);
+
+                    if (book != null && !listedBookIds.Contains(book.ForeignBookId))
+                    {
+                        link.Book = book;
+                        remote.LinkItems.Value.Add(link);
+                    }
+                }
+
+                listed.Add(series);
+            }
+
+            return listed;
+        }
+
         public bool RefreshSeriesInfo(int authorMetadataId, List<Series> remoteSeries, Author remoteData, bool forceBookRefresh, bool forceUpdateFileTags, DateTime? lastUpdate)
         {
             var updated = false;
@@ -175,6 +215,11 @@ namespace NzbDrone.Core.Books
             }
 
             remoteSeries = grouped.Select(x => x.Key).ToList();
+
+            if ("goodreads".Equals(remoteData.Metadata?.Value?.MetadataSource, StringComparison.OrdinalIgnoreCase))
+            {
+                existing = KeepUnlisted(existing, remoteSeries, books, remoteData.ForeignAuthorId);
+            }
 
             var toAdd = remoteSeries.ExceptBy(x => x.ForeignSeriesId, existing, x => x.ForeignSeriesId, StringComparer.Ordinal).ToList();
             var all = toAdd.Union(existing).ToList();
