@@ -89,7 +89,8 @@ export const actionHandlers = handleThunks({
     const { request, abortRequest } = createAjaxRequest({
       url: '/search',
       data: {
-        term: payload.term
+        term: payload.term,
+        source: payload.source || undefined
       }
     });
 
@@ -109,11 +110,16 @@ export const actionHandlers = handleThunks({
     });
 
     request.fail((xhr) => {
+      // Only a newer search aborts this one, and that one is still loading.
+      if (xhr.aborted) {
+        return;
+      }
+
       dispatch(set({
         section,
         isFetching: false,
         isPopulated: false,
-        error: xhr.aborted ? null : xhr
+        error: xhr
       }));
     });
   },
