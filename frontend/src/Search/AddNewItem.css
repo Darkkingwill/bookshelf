@@ -25,6 +25,15 @@
   font-size: 18px;
 }
 
+.searchSourceInput {
+  composes: select from '~Components/Form/SelectInput.css';
+
+  flex: 0 0 190px;
+  height: 52px;
+  border-left: none;
+  border-radius: 0;
+}
+
 .clearLookupButton {
   border: 1px solid var(--inputBorderColor);
   border-left: none;
@@ -62,4 +71,23 @@
 
 .searchResults {
   margin-top: 30px;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .searchContainer {
+    flex-wrap: wrap;
+  }
+
+  .searchInput {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .searchSourceInput {
+    flex: 1 0 100%;
+    order: 1;
+    margin-top: 8px;
+    border-left: 1px solid var(--inputBorderColor);
+    border-radius: 12px;
+  }
 }

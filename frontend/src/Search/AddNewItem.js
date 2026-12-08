@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types';
 import React, { Component } from 'react';
 import Alert from 'Components/Alert';
+import SelectInput from 'Components/Form/SelectInput';
 import TextInput from 'Components/Form/TextInput';
 import Icon from 'Components/Icon';
 import Button from 'Components/Link/Button';
@@ -15,6 +16,15 @@ import AddNewAuthorSearchResultConnector from './Author/AddNewAuthorSearchResult
 import AddNewBookSearchResultConnector from './Book/AddNewBookSearchResultConnector';
 import styles from './AddNewItem.css';
 
+// The keys are what the search API takes as `source`. Goodreads itself can only be asked for an author's
+// name; titles go through the automatic search.
+const searchSourceOptions = [
+  { key: '', value: 'Automatic' },
+  { key: 'goodreads', value: 'Goodreads (author)' },
+  { key: 'hardcover', value: 'Hardcover' },
+  { key: 'audible', value: 'Audible' }
+];
+
 class AddNewItem extends Component {
 
   //
@@ -25,6 +35,7 @@ class AddNewItem extends Component {
 
     this.state = {
       term: props.term || '',
+      source: '',
       isFetching: false
     };
   }
@@ -33,7 +44,7 @@ class AddNewItem extends Component {
     const term = this.state.term;
 
     if (term) {
-      this.props.onSearchChange(term);
+      this.props.onSearchChange(term, this.state.source);
     }
   }
 
@@ -48,7 +59,7 @@ class AddNewItem extends Component {
         term,
         isFetching: true
       });
-      this.props.onSearchChange(term);
+      this.props.onSearchChange(term, this.state.source);
     } else if (isFetching !== prevProps.isFetching) {
       this.setState({
         isFetching
@@ -64,11 +75,22 @@ class AddNewItem extends Component {
 
     this.setState({ term: value, isFetching: hasValue }, () => {
       if (hasValue) {
-        this.props.onSearchChange(value);
+        this.props.onSearchChange(value, this.state.source);
       } else {
         this.props.onClearSearch();
       }
     });
+  };
+
+  onSearchSourceChange = ({ value }) => {
+    const term = this.state.term;
+    const hasTerm = !!term.trim();
+
+    this.setState({ source: value, isFetching: hasTerm });
+
+    if (hasTerm) {
+      this.props.onSearchChange(term, value);
+    }
   };
 
   onClearSearchPress = () => {
@@ -86,8 +108,11 @@ class AddNewItem extends Component {
       hasExistingAuthors
     } = this.props;
 
-    const term = this.state.term;
-    const isFetching = this.state.isFetching;
+    const {
+      term,
+      source,
+      isFetching
+    } = this.state;
 
     return (
       <PageContent title={translate('AddNewItem')}>
@@ -107,6 +132,14 @@ class AddNewItem extends Component {
               placeholder="Search by title or author, for example Project Hail Mary"
               autoFocus={true}
               onChange={this.onSearchInputChange}
+            />
+
+            <SelectInput
+              className={styles.searchSourceInput}
+              name="searchSource"
+              value={source}
+              values={searchSourceOptions}
+              onChange={this.onSearchSourceChange}
             />
 
             <Button
@@ -172,6 +205,13 @@ class AddNewItem extends Component {
                 <div className={styles.noResults}>
                   {translate('CouldntFindAnyResultsForTerm', [term])}
                 </div>
+                {
+                  source ?
+                    <div>
+                      Only one source was searched: {searchSourceOptions.find((x) => x.key === source).value}. It may not have the book, or it may not have answered. Try again in a minute, or choose Automatic.
+                    </div> :
+                    null
+                }
                 <div>
                   You can also search using the
                   <Link to="https://goodreads.com"> Goodreads ID </Link>
