@@ -31,6 +31,9 @@ namespace NzbDrone.Core.Books
 
     public class BookRepository : BasicRepository<Book>, IBookRepository
     {
+        // A file on any edition means we have the book, whichever edition is monitored.
+        private const string HasNoFilesClause = "\"Books\".\"Id\" NOT IN (SELECT \"FileEditions\".\"BookId\" FROM \"Editions\" AS \"FileEditions\" INNER JOIN \"BookFiles\" ON \"BookFiles\".\"EditionId\" = \"FileEditions\".\"Id\")";
+
         public BookRepository(IMainDatabase database, IEventAggregator eventAggregator)
             : base(database, eventAggregator)
         {
@@ -105,17 +108,13 @@ namespace NzbDrone.Core.Books
             return Query(s => s.TitleSlug == titleSlug).SingleOrDefault();
         }
 
-        //x.Id == null is converted to SQL, so warning incorrect
-#pragma warning disable CS0472
         private SqlBuilder BooksWithoutFilesBuilder(DateTime currentTime) => Builder()
             .Join<Book, Author>((l, r) => l.AuthorMetadataId == r.AuthorMetadataId)
             .Join<Author, AuthorMetadata>((l, r) => l.AuthorMetadataId == r.Id)
             .Join<Book, Edition>((b, e) => b.Id == e.BookId)
-            .LeftJoin<Edition, BookFile>((t, f) => t.Id == f.EditionId)
-            .Where<BookFile>(f => f.Id == null)
             .Where<Edition>(e => e.Monitored == true)
-            .Where<Book>(a => a.ReleaseDate <= currentTime);
-#pragma warning restore CS0472
+            .Where<Book>(a => a.ReleaseDate <= currentTime)
+            .Where(HasNoFilesClause);
 
         public PagingSpec<Book> BooksWithoutFiles(PagingSpec<Book> pagingSpec)
         {

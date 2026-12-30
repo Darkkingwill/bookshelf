@@ -126,5 +126,61 @@ namespace NzbDrone.Core.Test.AuthorStatsTests
             bookStats.SizeOnDisk.Should().Be(_bookFiles.Sum(x => x.Size));
             bookStats.BookFileCount.Should().Be(2);
         }
+
+        private Edition GivenAnotherEdition()
+        {
+            var edition = Builder<Edition>.CreateNew()
+                .With(e => e.BookId = _book.Id)
+                .With(e => e.ForeignEditionId = "another")
+                .With(e => e.TitleSlug = "another")
+                .With(e => e.Monitored = false)
+                .BuildNew();
+            Db.Insert(edition);
+
+            return edition;
+        }
+
+        [Test]
+        public void should_count_files_on_every_edition_of_the_book()
+        {
+            _bookFiles[1].EditionId = GivenAnotherEdition().Id;
+            GivenTwoBookFiles();
+
+            var stats = Subject.AuthorStatistics();
+
+            stats.Should().HaveCount(1);
+            stats.First().TotalBookCount.Should().Be(1);
+            stats.First().BookCount.Should().Be(1);
+            stats.First().BookFileCount.Should().Be(2);
+            stats.First().SizeOnDisk.Should().Be(_bookFiles.Sum(x => x.Size));
+        }
+
+        [Test]
+        public void should_count_a_book_as_available_when_only_another_edition_has_the_file()
+        {
+            _bookFiles[0].EditionId = GivenAnotherEdition().Id;
+            GivenBookFile();
+
+            var stats = Subject.AuthorStatistics(_author.Id);
+
+            stats.Should().HaveCount(1);
+            stats.First().AvailableBookCount.Should().Be(1);
+            stats.First().BookFileCount.Should().Be(1);
+            stats.First().SizeOnDisk.Should().Be(_bookFiles[0].Size);
+        }
+
+        [Test]
+        public void should_count_a_book_with_several_editions_and_no_files_once()
+        {
+            GivenAnotherEdition();
+
+            var stats = Subject.AuthorStatistics();
+
+            stats.Should().HaveCount(1);
+            stats.First().TotalBookCount.Should().Be(1);
+            stats.First().AvailableBookCount.Should().Be(0);
+            stats.First().BookFileCount.Should().Be(0);
+            stats.First().SizeOnDisk.Should().Be(0);
+        }
     }
 }
