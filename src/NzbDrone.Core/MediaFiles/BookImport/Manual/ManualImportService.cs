@@ -14,9 +14,12 @@ using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
+using NzbDrone.Core.MediaFiles.BookImport.Specifications;
+using NzbDrone.Core.MediaFiles.Commands;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -47,6 +50,10 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
         private readonly ITrackedDownloadService _trackedDownloadService;
         private readonly IDownloadedBooksImportService _downloadedTracksImportService;
         private readonly IProvideImportItemService _provideImportItemService;
+        private readonly IMediaFileService _mediaFileService;
+        private readonly IBookRecordingService _bookRecordingService;
+        private readonly INamingConfigService _namingConfigService;
+        private readonly IManageCommandQueue _commandQueueManager;
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
 
@@ -65,6 +72,10 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                                    ITrackedDownloadService trackedDownloadService,
                                    IDownloadedBooksImportService downloadedTracksImportService,
                                    IProvideImportItemService provideImportItemService,
+                                   IMediaFileService mediaFileService,
+                                   IBookRecordingService bookRecordingService,
+                                   INamingConfigService namingConfigService,
+                                   IManageCommandQueue commandQueueManager,
                                    IEventAggregator eventAggregator,
                                    Logger logger)
         {
@@ -83,6 +94,10 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
             _trackedDownloadService = trackedDownloadService;
             _downloadedTracksImportService = downloadedTracksImportService;
             _provideImportItemService = provideImportItemService;
+            _mediaFileService = mediaFileService;
+            _bookRecordingService = bookRecordingService;
+            _namingConfigService = namingConfigService;
+            _commandQueueManager = commandQueueManager;
             _eventAggregator = eventAggregator;
             _logger = logger;
         }
@@ -120,7 +135,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     Filter = FilterFilesType.None,
                     NewDownload = true,
                     SingleRelease = false,
-                    IncludeExisting = !replaceExistingFiles,
+                    IncludeExisting = false,
                     AddNewAuthors = false,
                     KeepAllEditions = true
                 };
@@ -166,7 +181,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                 Filter = filter,
                 NewDownload = true,
                 SingleRelease = false,
-                IncludeExisting = !replaceExistingFiles,
+                IncludeExisting = false,
                 AddNewAuthors = false,
                 KeepAllEditions = true
             };
@@ -213,7 +228,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     Filter = FilterFilesType.None,
                     NewDownload = true,
                     SingleRelease = true,
-                    IncludeExisting = !replaceExistingFiles,
+                    IncludeExisting = false,
                     AddNewAuthors = false
                 };
                 var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, null, config);
@@ -252,6 +267,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
 
                     item.Rejections = decision.Rejections;
                     item.Size = decision.Item.Size;
+
+                    MapRecording(item, decision.Item);
 
                     result.Add(item);
                 }
@@ -294,7 +311,100 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
             item.ReplaceExistingFiles = replaceExistingFiles;
             item.DisableReleaseSwitching = disableReleaseSwitching;
 
+            MapRecording(item, decision.Item);
+
             return item;
+        }
+
+        private static void MapRecording(ManualImportItem item, LocalBook localBook)
+        {
+            var match = localBook.RecordingMatch;
+
+            item.Narrator = match?.Narrator ?? BookRecording.CleanNarrator(localBook.Narrator);
+            item.Duration = match?.Duration ?? 0;
+            item.ExistingRecordings = match?.Existing ?? new List<RecordingInfo>();
+
+            // It is asked here, so it is not a reason against the import.
+            item.Rejections = item.Rejections.Where(x => !x.Reason.StartsWith(DifferentRecordingSpecification.RejectionPrefix)).ToList();
+
+            // A choice that was already made for this book stands; changing the book clears it.
+            var isChosen = item.RecordingMode == RecordingImportMode.KeepBoth ||
+                           (item.RecordingMode == RecordingImportMode.Replace &&
+                            item.ExistingRecordings.Any(x => BookRecording.IsSame(x.Name, item.Recording)));
+
+            if (isChosen && item.ExistingRecordings.Any())
+            {
+                item.NeedsRecordingChoice = false;
+                return;
+            }
+
+            var isCertain = match?.Type == RecordingMatchType.Same && match.IsCertain;
+
+            item.Recording = isCertain ? match.Recording.Name : null;
+            item.RecordingMode = isCertain ? RecordingImportMode.Replace : RecordingImportMode.Automatic;
+            item.NeedsRecordingChoice = item.ExistingRecordings.Any() && !isCertain;
+        }
+
+        // Fills in what the import does with the recordings the book already has. Returns why it can not, if so.
+        private string SetRecording(LocalBook localBook, ManualImportFile file, List<BookFile> bookFiles)
+        {
+            localBook.Narrator = _bookRecordingService.FindNarrator(file.DownloadId, new[] { localBook.FileTrackInfo.Narrator }) ?? string.Empty;
+            localBook.Recording = BookRecording.CleanName(file.Recording);
+
+            var existing = bookFiles.Where(x => !x.Path.PathEquals(file.Path)).ToList();
+
+            switch (file.RecordingMode)
+            {
+                case RecordingImportMode.Replace:
+                    if (existing.Any() && !existing.Any(x => BookRecording.IsSame(x.Recording, localBook.Recording)))
+                    {
+                        return $"There is no recording called '{localBook.Recording ?? "Main"}' to replace anymore";
+                    }
+
+                    localBook.ReplaceRecording = true;
+
+                    return null;
+
+                case RecordingImportMode.KeepBoth:
+                    if (localBook.Recording == null)
+                    {
+                        return "An additional recording needs a name";
+                    }
+
+                    return BookRecording.FindNameProblem(localBook.Recording, existing);
+
+                default:
+                    // A file that is the book's already stays the recording it is.
+                    localBook.Recording = bookFiles.FirstOrDefault(x => x.Path.PathEquals(file.Path))?.Recording;
+
+                    return null;
+            }
+        }
+
+        // A file that was in the library already stays where it is when it is imported. Once somebody chose what it
+        // is, it has to go to the folder of that recording, or it could keep sharing one with another recording.
+        private void RenameLibraryFiles(List<ImportResult> imported)
+        {
+            if (!_namingConfigService.GetConfig().RenameBooks)
+            {
+                return;
+            }
+
+            var chosen = imported
+                .Where(x => x.Result == ImportResultType.Imported)
+                .Select(x => x.ImportDecision.Item)
+                .Where(x => x.ExistingFile && (x.ReplaceRecording || x.Recording != null))
+                .GroupBy(x => x.Author.Id);
+
+            foreach (var author in chosen)
+            {
+                var fileIds = author.Select(x => _mediaFileService.GetFileWithPath(x.Path)?.Id ?? 0).Where(x => x > 0).ToList();
+
+                if (fileIds.Any())
+                {
+                    _commandQueueManager.Push(new RenameFilesCommand(author.Key, fileIds));
+                }
+            }
         }
 
         public void Execute(ManualImportCommand message)
@@ -317,6 +427,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                     book.AnyEditionOk = false;
                     _bookService.UpdateBook(book);
                 }
+
+                var bookFiles = _mediaFileService.GetFilesByBook(importBookId.Key);
 
                 foreach (var file in importBookId)
                 {
@@ -358,7 +470,19 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
                         Edition = edition
                     };
 
+                    var recordingError = SetRecording(localTrack, file, bookFiles);
+
+                    // Files of one recording are numbered together, not with those of another one.
+                    localTrack.PartCount = importBookId.Count(x => x.RecordingMode == file.RecordingMode && BookRecording.IsSame(x.Recording, file.Recording));
+
                     var importDecision = new ImportDecision<LocalBook>(localTrack);
+
+                    if (recordingError != null)
+                    {
+                        _logger.Warn($"{recordingError}, skipping import of {file.Path}");
+                        importDecision.Reject(new Rejection(recordingError));
+                    }
+
                     if (_rootFolderService.GetBestRootFolder(author.Path) == null)
                     {
                         _logger.Warn($"Destination author folder {author.Path} not in a Root Folder, skipping import");
@@ -393,6 +517,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
             }
 
             _logger.ProgressTrace("Manually imported {0} files", imported.Count);
+
+            RenameLibraryFiles(imported);
 
             foreach (var groupedTrackedDownload in importedTrackedDownload.GroupBy(i => i.TrackedDownload.DownloadItem.DownloadId).ToList())
             {

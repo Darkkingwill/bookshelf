@@ -5,6 +5,7 @@ import bookEntities from 'Book/bookEntities';
 import { sortDirections } from 'Helpers/Props';
 import { createThunk, handleThunks } from 'Store/thunks';
 import createAjaxRequest from 'Utilities/createAjaxRequest';
+import translate from 'Utilities/String/translate';
 import { removeItem, set, updateItem } from './baseActions';
 import createFetchHandler from './Creators/createFetchHandler';
 import createHandleActions from './Creators/createHandleActions';
@@ -37,6 +38,15 @@ export const defaultState = {
   sortPredicates: {
     quality: function(item, direction) {
       return item.quality ? item.qualityWeight : 0;
+    },
+
+    // The main recording first, the others by name
+    recording: function(item, direction) {
+      return `${item.recording ?? ''} ${item.narrator ?? ''}`.toLowerCase();
+    },
+
+    duration: function(item, direction) {
+      return item.duration ?? 0;
     }
   },
 
@@ -55,6 +65,18 @@ export const defaultState = {
       isSortable: true,
       isVisible: true,
       isModifiable: false
+    },
+    {
+      name: 'recording',
+      label: () => translate('Recording'),
+      isSortable: true,
+      isVisible: true
+    },
+    {
+      name: 'duration',
+      label: () => translate('Length'),
+      isSortable: true,
+      isVisible: true
     },
     {
       name: 'size',
@@ -204,7 +226,9 @@ export const actionHandlers = handleThunks({
     const {
       bookFileIds,
       quality,
-      editionId
+      editionId,
+      recording,
+      narrator
     } = payload;
 
     dispatch(set({ section, isSaving: true }));
@@ -219,6 +243,15 @@ export const actionHandlers = handleThunks({
 
     if (editionId) {
       requestData.editionId = editionId;
+    }
+
+    // An empty recording is the main one, so both are sent whenever they are given.
+    if (recording !== undefined) {
+      requestData.recording = recording;
+    }
+
+    if (narrator !== undefined) {
+      requestData.narrator = narrator;
     }
 
     const promise = createAjaxRequest({
@@ -246,6 +279,11 @@ export const actionHandlers = handleThunks({
             // no longer correct; take the server's word for where it landed.
             props.bookId = bookFile.bookId;
             props.editionId = bookFile.editionId;
+          }
+
+          if (recording !== undefined || narrator !== undefined) {
+            props.recording = bookFile.recording;
+            props.narrator = bookFile.narrator;
           }
 
           return updateItem({ section, id, ...props });

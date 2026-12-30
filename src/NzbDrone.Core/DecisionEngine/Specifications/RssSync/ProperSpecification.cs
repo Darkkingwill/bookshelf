@@ -43,7 +43,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications.RssSync
 
             foreach (var book in subject.Books)
             {
-                var bookFiles = _mediaFileService.GetFilesByBook(book.Id);
+                var bookFiles = BookRecording.FilesForRelease(_mediaFileService.GetFilesByBook(book.Id), subject.Release?.Title);
 
                 foreach (var file in bookFiles)
                 {

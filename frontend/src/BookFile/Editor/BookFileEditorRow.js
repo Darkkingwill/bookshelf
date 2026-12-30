@@ -5,8 +5,10 @@ import RelativeDateCellConnector from 'Components/Table/Cells/RelativeDateCellCo
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import TableSelectCell from 'Components/Table/Cells/TableSelectCell';
 import TableRow from 'Components/Table/TableRow';
+import formatLength from 'Utilities/Date/formatLength';
 import formatBytes from 'Utilities/Number/formatBytes';
 import BookFileActionsCell from './BookFileActionsCell';
+import BookFileRecordingCell from './BookFileRecordingCell';
 import styles from './BookFileEditorRow.css';
 
 function BookFileEditorRow(props) {
@@ -15,11 +17,15 @@ function BookFileEditorRow(props) {
     authorId,
     bookId,
     path,
+    recording,
+    narrator,
+    duration,
     size,
     dateAdded,
     quality,
     qualityCutoffNotMet,
     isSelected,
+    hasSeveralRecordings,
     onSelectedChange,
     deleteBookFile
   } = props;
@@ -35,6 +41,19 @@ function BookFileEditorRow(props) {
         className={styles.path}
       >
         {path}
+      </TableRowCell>
+
+      <BookFileRecordingCell
+        id={id}
+        recording={recording}
+        narrator={narrator}
+        hasSeveralRecordings={hasSeveralRecordings}
+      />
+
+      <TableRowCell
+        className={styles.duration}
+      >
+        {formatLength(duration)}
       </TableRowCell>
 
       <TableRowCell
@@ -73,11 +92,15 @@ BookFileEditorRow.propTypes = {
   authorId: PropTypes.number,
   bookId: PropTypes.number,
   path: PropTypes.string.isRequired,
+  recording: PropTypes.string,
+  narrator: PropTypes.string,
+  duration: PropTypes.number,
   size: PropTypes.number.isRequired,
   quality: PropTypes.object.isRequired,
   qualityCutoffNotMet: PropTypes.bool.isRequired,
   dateAdded: PropTypes.string.isRequired,
   isSelected: PropTypes.bool,
+  hasSeveralRecordings: PropTypes.bool.isRequired,
   onSelectedChange: PropTypes.func.isRequired,
   deleteBookFile: PropTypes.func.isRequired
 };

@@ -6,6 +6,7 @@
   font-family: $monoSpaceFontFamily;
 }
 
+.duration,
 .size {
   composes: cell from '~Components/Table/Cells/TableRowCell.css';
 

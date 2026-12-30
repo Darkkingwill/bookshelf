@@ -9,5 +9,8 @@ namespace NzbDrone.Core.Parser.Model
         public int AudioChannels { get; set; }
         public int AudioBits { get; set; }
         public int AudioSampleRate { get; set; }
+
+        // Seconds. Null when it has not been read yet, zero when the file does not say.
+        public int? AudioDuration { get; set; }
     }
 }

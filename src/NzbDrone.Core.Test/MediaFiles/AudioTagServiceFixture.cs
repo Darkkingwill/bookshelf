@@ -341,6 +341,29 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
         }
 
         [Test]
+        public void should_tag_every_recording_with_its_own_narrator_and_number_of_files()
+        {
+            GivenFileCopy("nin.mp3");
+
+            var file = GivenPopulatedTrackfile(0);
+            file.Path = _copiedFile;
+            file.Recording = "Ann Lee";
+            file.Narrator = "Ann Lee";
+
+            var main = Builder<BookFile>.CreateNew()
+                .With(x => x.Recording = null)
+                .With(x => x.Narrator = "Jane Doe")
+                .Build();
+
+            file.Edition.Value.BookFiles = new List<BookFile> { main, file };
+
+            var tag = Subject.GetTrackMetadata(file);
+
+            tag.Narrator.Should().Be("Ann Lee");
+            tag.TrackCount.Should().Be(1);
+        }
+
+        [Test]
         public void should_not_fail_if_media_has_been_omitted()
         {
             GivenFileCopy("nin.mp3");

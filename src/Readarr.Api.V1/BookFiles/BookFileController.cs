@@ -30,6 +30,7 @@ namespace Readarr.Api.V1.BookFiles
         private readonly IAuthorService _authorService;
         private readonly IBookService _bookService;
         private readonly IEditionService _editionService;
+        private readonly IBookRecordingService _bookRecordingService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IUpgradableSpecification _upgradableSpecification;
 
@@ -40,6 +41,7 @@ namespace Readarr.Api.V1.BookFiles
                                IAuthorService authorService,
                                IBookService bookService,
                                IEditionService editionService,
+                               IBookRecordingService bookRecordingService,
                                IEventAggregator eventAggregator,
                                IUpgradableSpecification upgradableSpecification)
             : base(signalRBroadcaster)
@@ -50,6 +52,7 @@ namespace Readarr.Api.V1.BookFiles
             _authorService = authorService;
             _bookService = bookService;
             _editionService = editionService;
+            _bookRecordingService = bookRecordingService;
             _eventAggregator = eventAggregator;
             _upgradableSpecification = upgradableSpecification;
         }
@@ -101,7 +104,15 @@ namespace Readarr.Api.V1.BookFiles
                 {
                     var book = _bookService.GetBook(bookId);
                     var bookAuthor = _authorService.GetAuthor(book.AuthorId);
-                    result.AddRange(_mediaFileService.GetFilesByBook(book.Id).ConvertAll(f => f.ToResource(bookAuthor, _upgradableSpecification)));
+                    var bookFiles = _mediaFileService.GetFilesByBook(book.Id);
+
+                    // Somebody is looking at this one book, so it is worth reading what is not known about its files yet.
+                    if (bookIds.Count == 1)
+                    {
+                        _bookRecordingService.FillMissingInfo(bookFiles);
+                    }
+
+                    result.AddRange(bookFiles.ConvertAll(f => f.ToResource(bookAuthor, _upgradableSpecification)));
                 }
 
                 return result;
@@ -142,6 +153,9 @@ namespace Readarr.Api.V1.BookFiles
             {
                 bookFile.Quality = bookFileResource.Quality;
             }
+
+            ValidateRecording(new List<BookFile> { bookFile }, bookFileResource.Recording);
+            SetRecording(bookFile, bookFileResource.Recording, bookFileResource.Narrator);
 
             // Repointing a file at a different edition is how a mis-identified file gets
             // corrected without deleting it and re-importing through interactive import.
@@ -189,12 +203,16 @@ namespace Readarr.Api.V1.BookFiles
                 }
             }
 
+            ValidateRecording(bookFiles, resource.Recording);
+
             foreach (var bookFile in bookFiles)
             {
                 if (resource.Quality != null)
                 {
                     bookFile.Quality = resource.Quality;
                 }
+
+                SetRecording(bookFile, resource.Recording, resource.Narrator);
 
                 if (edition != null)
                 {
@@ -210,6 +228,44 @@ namespace Readarr.Api.V1.BookFiles
             }
 
             return Accepted(bookFiles.ConvertAll(f => f.ToResource(bookFiles.First().Author.Value, _upgradableSpecification)));
+        }
+
+        // Two recordings with one name would be taken for one, and share a folder.
+        private void ValidateRecording(List<BookFile> bookFiles, string recording)
+        {
+            if (recording == null)
+            {
+                return;
+            }
+
+            var ids = bookFiles.Select(x => x.Id).ToList();
+            var bookIds = bookFiles.Where(x => !BookRecording.IsSame(x.Recording, recording))
+                .Select(x => x.Edition?.Value?.BookId ?? 0)
+                .Where(x => x > 0)
+                .Distinct();
+
+            foreach (var bookId in bookIds)
+            {
+                var problem = BookRecording.FindNameProblem(recording, _mediaFileService.GetFilesByBook(bookId).Where(x => !ids.Contains(x.Id)));
+
+                if (problem != null)
+                {
+                    throw new BadRequestException(problem);
+                }
+            }
+        }
+
+        private static void SetRecording(BookFile bookFile, string recording, string narrator)
+        {
+            if (recording != null)
+            {
+                bookFile.Recording = BookRecording.CleanName(recording);
+            }
+
+            if (narrator != null)
+            {
+                bookFile.Narrator = BookRecording.CleanNarrator(narrator) ?? string.Empty;
+            }
         }
 
         [RestDeleteById]

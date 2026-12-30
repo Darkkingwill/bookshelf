@@ -19,6 +19,13 @@ namespace Readarr.Api.V1.BookFiles
         public QualityModel Quality { get; set; }
         public int QualityWeight { get; set; }
         public int? IndexerFlags { get; set; }
+
+        // Null is the book's main recording
+        public string Recording { get; set; }
+        public string Narrator { get; set; }
+
+        // Seconds, null when it is not known
+        public int? Duration { get; set; }
         public MediaInfoResource MediaInfo { get; set; }
 
         public bool QualityCutoffNotMet { get; set; }
@@ -57,6 +64,9 @@ namespace Readarr.Api.V1.BookFiles
                 DateAdded = model.DateAdded,
                 Quality = model.Quality,
                 QualityWeight = QualityWeight(model.Quality),
+                Recording = model.Recording,
+                Narrator = BookRecording.CleanNarrator(model.Narrator),
+                Duration = model.MediaInfo?.AudioDuration > 0 ? model.MediaInfo.AudioDuration : null,
                 MediaInfo = model.MediaInfo.ToResource()
             };
         }
@@ -80,6 +90,9 @@ namespace Readarr.Api.V1.BookFiles
                 DateAdded = model.DateAdded,
                 Quality = model.Quality,
                 QualityWeight = QualityWeight(model.Quality),
+                Recording = model.Recording,
+                Narrator = BookRecording.CleanNarrator(model.Narrator),
+                Duration = model.MediaInfo?.AudioDuration > 0 ? model.MediaInfo.AudioDuration : null,
                 MediaInfo = model.MediaInfo.ToResource(),
                 QualityCutoffNotMet = upgradableSpecification.QualityCutoffNotMet(author.QualityProfile.Value, model.Quality),
                 IndexerFlags = (int)model.IndexerFlags

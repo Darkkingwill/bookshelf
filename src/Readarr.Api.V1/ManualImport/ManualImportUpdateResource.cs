@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NzbDrone.Core.DecisionEngine;
+using NzbDrone.Core.MediaFiles.BookImport.Manual;
 using NzbDrone.Core.Qualities;
 using Readarr.Http.REST;
 
@@ -19,6 +20,8 @@ namespace Readarr.Api.V1.ManualImport
         public bool AdditionalFile { get; set; }
         public bool ReplaceExistingFiles { get; set; }
         public bool DisableReleaseSwitching { get; set; }
+        public string Recording { get; set; }
+        public RecordingImportMode RecordingMode { get; set; }
 
         public IEnumerable<Rejection> Rejections { get; set; }
     }

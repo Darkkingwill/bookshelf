@@ -59,6 +59,7 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
                   .Setup(c => c.GetConfig()).Returns(_namingConfig);
 
             _trackFile = Builder<BookFile>.CreateNew()
+                .With(e => e.Recording = null)
                 .With(e => e.Quality = new QualityModel(Quality.MOBI))
                 .With(e => e.ReleaseGroup = "ReadarrTest")
                 .Build();
@@ -66,6 +67,38 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
             Mocker.GetMock<IQualityDefinitionService>()
                 .Setup(v => v.Get(Moq.It.IsAny<Quality>()))
                 .Returns<Quality>(v => Quality.DefaultQualityDefinitions.First(c => c.Quality == v));
+        }
+
+        [Test]
+        public void should_name_the_folder_after_an_additional_recording()
+        {
+            _namingConfig.StandardBookFormat = "{Book Title}/{Book Title}";
+            _trackFile.Recording = "Jane Doe";
+
+            Subject.BuildBookFileName(_artist, _release, _trackFile)
+                .Should().Be("A Novel {Jane Doe}\\A Novel".AsOsAgnostic());
+        }
+
+        [Test]
+        public void should_name_only_the_book_folder_after_an_additional_recording()
+        {
+            WithSeries();
+
+            _namingConfig.StandardBookFormat = "{Book Series}/{Book SeriesPosition} - {Book Title}/{Book Title}";
+            _trackFile.Recording = "Jane Doe";
+
+            Subject.BuildBookFileName(_artist, _release, _trackFile)
+                .Should().Be("A Series\\2-3 - A Novel {Jane Doe}\\A Novel".AsOsAgnostic());
+        }
+
+        [Test]
+        public void should_keep_an_additional_recording_apart_when_the_format_has_no_folder()
+        {
+            _namingConfig.StandardBookFormat = "{Book Title}";
+            _trackFile.Recording = "Jane Doe";
+
+            Subject.BuildBookFileName(_artist, _release, _trackFile)
+                .Should().Be("A Novel {Jane Doe}");
         }
 
         private void WithSeries()

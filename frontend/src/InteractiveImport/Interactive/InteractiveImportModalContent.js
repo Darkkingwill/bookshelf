@@ -50,6 +50,11 @@ const COLUMNS = [
     isVisible: true
   },
   {
+    name: 'recording',
+    label: () => translate('Recording'),
+    isVisible: true
+  },
+  {
     name: 'releaseGroup',
     label: 'Release Group',
     isVisible: true
@@ -115,11 +120,6 @@ const RELEASE_GROUP = 'releaseGroup';
 const QUALITY = 'quality';
 const INDEXER_FLAGS = 'indexerFlags';
 
-const replaceExistingFilesOptions = {
-  COMBINE: 'combine',
-  DELETE: 'delete'
-};
-
 class InteractiveImportModalContent extends Component {
 
   //
@@ -135,7 +135,7 @@ class InteractiveImportModalContent extends Component {
       selectedState: {},
       invalidRowsSelected: [],
       selectModalOpen: null,
-      booksImported: [],
+      replacedRecordings: [],
       isConfirmImportModalOpen: false,
       inconsistentBookReleases: false
     };
@@ -164,6 +164,24 @@ class InteractiveImportModalContent extends Component {
     return getSelectedIds(this.state.selectedState);
   };
 
+  // What is in the library now and goes when the selected files are imported
+  getReplacedRecordings = () => {
+    const selectedIds = this.getSelectedIds();
+
+    return _(this.props.items)
+      .filter((x) => _.includes(selectedIds, x.id) && x.recordingMode === 'replace')
+      .map((x) => {
+        return {
+          key: `${x.book.id}-${x.recording ?? ''}`,
+          bookTitle: x.book.title,
+          recording: _.find(x.existingRecordings, (r) => (r.name ?? '') === (x.recording ?? ''))
+        };
+      })
+      .filter((x) => x.recording)
+      .uniqBy('key')
+      .value();
+  };
+
   //
   // Listeners
 
@@ -188,23 +206,16 @@ class InteractiveImportModalContent extends Component {
   };
 
   onImportSelectedPress = () => {
-    if (!this.props.replaceExistingFiles) {
+    const replacedRecordings = this.getReplacedRecordings();
+
+    // Nothing in the library is touched
+    if (!replacedRecordings.length) {
       this.onConfirmImportPress();
       return;
     }
 
-    // potentially deleting files
-    const selectedIds = this.getSelectedIds();
-    const booksImported = _(this.props.items)
-      .filter((x) => _.includes(selectedIds, x.id))
-      .keyBy((x) => x.book.id)
-      .map((x) => x.book)
-      .value();
-
-    console.log(booksImported);
-
     this.setState({
-      booksImported,
+      replacedRecordings,
       isConfirmImportModalOpen: true
     });
   };
@@ -225,10 +236,6 @@ class InteractiveImportModalContent extends Component {
 
   onFilterExistingFilesChange = (value) => {
     this.props.onFilterExistingFilesChange(value !== filterExistingFilesOptions.ALL);
-  };
-
-  onReplaceExistingFilesChange = (value) => {
-    this.props.onReplaceExistingFilesChange(value === replaceExistingFilesOptions.DELETE);
   };
 
   onImportModeChange = ({ value }) => {
@@ -270,10 +277,8 @@ class InteractiveImportModalContent extends Component {
       downloadId,
       allowAuthorChange,
       showFilterExistingFiles,
-      showReplaceExistingFiles,
       showImportMode,
       filterExistingFiles,
-      replaceExistingFiles,
       title,
       folder,
       isFetching,
@@ -295,7 +300,7 @@ class InteractiveImportModalContent extends Component {
       selectedState,
       invalidRowsSelected,
       selectModalOpen,
-      booksImported,
+      replacedRecordings,
       isConfirmImportModalOpen,
       inconsistentBookReleases
     } = this.state;
@@ -310,6 +315,11 @@ class InteractiveImportModalContent extends Component {
         if (indexerFlagsColumn) {
           indexerFlagsColumn.isVisible = false;
         }
+      }
+
+      // Only worth a column when the library already has one of these books
+      if (column.name === 'recording') {
+        column.isVisible = items.some((item) => item.needsRecordingChoice || item.existingRecordings?.length);
       }
 
       return column;
@@ -376,41 +386,6 @@ class InteractiveImportModalContent extends Component {
                       onPress={this.onFilterExistingFilesChange}
                     >
                       Unmapped Files Only
-                    </SelectedMenuItem>
-                  </MenuContent>
-                </Menu>
-            }
-            {
-              showReplaceExistingFiles &&
-                <Menu alignMenu={align.RIGHT}>
-                  <MenuButton>
-                    <Icon
-                      name={icons.CLONE}
-                      size={22}
-                    />
-
-                    <div className={styles.filterText}>
-                      {
-                        replaceExistingFiles ? 'Existing files will be deleted' : 'Combine with existing files'
-                      }
-                    </div>
-                  </MenuButton>
-
-                  <MenuContent>
-                    <SelectedMenuItem
-                      name={replaceExistingFiles.COMBINE}
-                      isSelected={!replaceExistingFiles}
-                      onPress={this.onReplaceExistingFilesChange}
-                    >
-                      Combine With Existing Files
-                    </SelectedMenuItem>
-
-                    <SelectedMenuItem
-                      name={replaceExistingFilesOptions.DELETE}
-                      isSelected={replaceExistingFiles}
-                      onPress={this.onReplaceExistingFilesChange}
-                    >
-                      Replace Existing Files
                     </SelectedMenuItem>
                   </MenuContent>
                 </Menu>
@@ -556,7 +531,7 @@ class InteractiveImportModalContent extends Component {
 
         <ConfirmImportModal
           isOpen={isConfirmImportModalOpen}
-          books={booksImported}
+          replacedRecordings={replacedRecordings}
           onModalClose={this.onConfirmImportModalClose}
           onConfirmImportPress={this.onConfirmImportPress}
         />
@@ -571,9 +546,7 @@ InteractiveImportModalContent.propTypes = {
   allowAuthorChange: PropTypes.bool.isRequired,
   showImportMode: PropTypes.bool.isRequired,
   showFilterExistingFiles: PropTypes.bool.isRequired,
-  showReplaceExistingFiles: PropTypes.bool.isRequired,
   filterExistingFiles: PropTypes.bool.isRequired,
-  replaceExistingFiles: PropTypes.bool.isRequired,
   importMode: PropTypes.string.isRequired,
   title: PropTypes.string,
   folder: PropTypes.string,
@@ -587,7 +560,6 @@ InteractiveImportModalContent.propTypes = {
   interactiveImportErrorMessage: PropTypes.string,
   onSortPress: PropTypes.func.isRequired,
   onFilterExistingFilesChange: PropTypes.func.isRequired,
-  onReplaceExistingFilesChange: PropTypes.func.isRequired,
   onImportModeChange: PropTypes.func.isRequired,
   onImportSelectedPress: PropTypes.func.isRequired,
   saveInteractiveImportItem: PropTypes.func.isRequired,
@@ -598,7 +570,6 @@ InteractiveImportModalContent.propTypes = {
 InteractiveImportModalContent.defaultProps = {
   allowAuthorChange: true,
   showFilterExistingFiles: false,
-  showReplaceExistingFiles: false,
   showImportMode: true,
   importMode: 'move'
 };

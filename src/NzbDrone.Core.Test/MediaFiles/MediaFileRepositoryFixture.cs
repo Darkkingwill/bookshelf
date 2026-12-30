@@ -5,6 +5,7 @@ using FluentAssertions;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Test.Common;
@@ -68,6 +69,23 @@ namespace NzbDrone.Core.Test.MediaFiles
             VerifyEagerLoaded(authorFiles);
 
             authorFiles.Should().OnlyContain(c => c.Author.Value.Id == _author.Id);
+        }
+
+        [Test]
+        public void should_store_the_recording_its_narrator_and_its_length()
+        {
+            var file = Subject.GetFilesByAuthor(_author.Id).First();
+
+            file.Recording = "Ann Lee";
+            file.Narrator = string.Empty;
+            file.MediaInfo = new MediaInfoModel { AudioDuration = 3600 };
+            Subject.Update(file);
+
+            var stored = Subject.Get(file.Id);
+
+            stored.Recording.Should().Be("Ann Lee");
+            stored.Narrator.Should().BeEmpty();
+            stored.MediaInfo.AudioDuration.Should().Be(3600);
         }
 
         [Test]

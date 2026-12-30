@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Configuration;
@@ -76,7 +77,7 @@ namespace NzbDrone.Core.MediaFiles
             var edition = trackfile.Edition.Value;
             var book = edition.Book.Value;
             var author = book.Author.Value;
-            var partCount = edition.BookFiles.Value.Count;
+            var partCount = edition.BookFiles.Value.Count(x => BookRecording.IsSame(x.Recording, trackfile.Recording));
 
             var fileTags = ReadAudioTag(trackfile.Path);
 
@@ -119,16 +120,27 @@ namespace NzbDrone.Core.MediaFiles
                 OriginalYear = (uint)(book.ReleaseDate?.Year ?? 0),
                 Publisher = edition.Publisher,
                 Genres = AudiobookTagText.Genres(book.Genres),
-                Narrator = FindNarrator(book, fileTags.Narrator),
+                Narrator = FindNarrator(trackfile, edition, book, fileTags.Narrator),
                 Description = AudiobookTagText.CleanDescription(edition.Overview),
                 ImageFile = imageFile,
                 ImageSize = imageSize,
             };
         }
 
-        // The narrator the book's grabbed release names, else whatever the file already says.
-        private string FindNarrator(Book book, string narratorInFile)
+        // The narrator known for this file, else the one the book's grabbed release names, else whatever the file says.
+        private string FindNarrator(BookFile trackfile, Edition edition, Book book, string narratorInFile)
         {
+            if (trackfile.Narrator.IsNotNullOrWhiteSpace())
+            {
+                return trackfile.Narrator;
+            }
+
+            // With several recordings the book's latest grab may well be another one than this file.
+            if (edition.BookFiles.Value.Any(x => !BookRecording.IsSame(x.Recording, trackfile.Recording)))
+            {
+                return narratorInFile;
+            }
+
             try
             {
                 return AudiobookTagText.NarratorFromGrabs(_historyService.GetByBook(book.Id, EntityHistoryEventType.Grabbed))

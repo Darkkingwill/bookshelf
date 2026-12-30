@@ -54,6 +54,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport
         private readonly IIdentificationService _identificationService;
         private readonly IRootFolderService _rootFolderService;
         private readonly IQualityProfileService _qualityProfileService;
+        private readonly IBookRecordingService _bookRecordingService;
         private readonly Logger _logger;
 
         public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalBook>> trackSpecifications,
@@ -64,6 +65,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                                    IIdentificationService identificationService,
                                    IRootFolderService rootFolderService,
                                    IQualityProfileService qualityProfileService,
+                                   IBookRecordingService bookRecordingService,
                                    Logger logger)
         {
             _trackSpecifications = trackSpecifications;
@@ -74,6 +76,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport
             _identificationService = identificationService;
             _rootFolderService = rootFolderService;
             _qualityProfileService = qualityProfileService;
+            _bookRecordingService = bookRecordingService;
             _logger = logger;
         }
 
@@ -162,6 +165,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                 // in case it's a new author
                 EnsureData(release);
                 release.NewDownload = config.NewDownload;
+
+                _bookRecordingService.AssignRecording(release, itemInfo.DownloadClientItem);
 
                 var releaseDecision = GetDecision(release, itemInfo.DownloadClientItem);
 

@@ -49,6 +49,10 @@ class SelectAuthorModalContentConnector extends Component {
         author,
         book: undefined,
         foreignEditionId: undefined,
+        recording: undefined,
+        recordingMode: undefined,
+        existingRecordings: [],
+        needsRecordingChoice: true,
         rejections: []
       });
     });

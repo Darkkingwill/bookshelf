@@ -17,7 +17,6 @@ import createSetClientSideCollectionSortReducer from './Creators/Reducers/create
 export const section = 'interactiveImport';
 
 const booksSection = `${section}.books`;
-const bookFilesSection = `${section}.bookFiles`;
 let abortCurrentFetchRequest = null;
 let abortCurrentRequest = null;
 let currentIds = [];
@@ -65,15 +64,6 @@ export const defaultState = {
     sortKey: 'title',
     sortDirection: sortDirections.ASCENDING,
     items: []
-  },
-
-  bookFiles: {
-    isFetching: false,
-    isPopulated: false,
-    error: null,
-    sortKey: 'relativePath',
-    sortDirection: sortDirections.ASCENDING,
-    items: []
   }
 };
 
@@ -101,9 +91,6 @@ export const FETCH_INTERACTIVE_IMPORT_BOOKS = 'interactiveImport/fetchInteractiv
 export const SET_INTERACTIVE_IMPORT_BOOKS_SORT = 'interactiveImport/clearInteractiveImportBooksSort';
 export const CLEAR_INTERACTIVE_IMPORT_BOOKS = 'interactiveImport/clearInteractiveImportBooks';
 
-export const FETCH_INTERACTIVE_IMPORT_TRACKFILES = 'interactiveImport/fetchInteractiveImportBookFiles';
-export const CLEAR_INTERACTIVE_IMPORT_TRACKFILES = 'interactiveImport/clearInteractiveImportBookFiles';
-
 //
 // Action Creators
 
@@ -120,9 +107,6 @@ export const setInteractiveImportMode = createAction(SET_INTERACTIVE_IMPORT_MODE
 export const fetchInteractiveImportBooks = createThunk(FETCH_INTERACTIVE_IMPORT_BOOKS);
 export const setInteractiveImportBooksSort = createAction(SET_INTERACTIVE_IMPORT_BOOKS_SORT);
 export const clearInteractiveImportBooks = createAction(CLEAR_INTERACTIVE_IMPORT_BOOKS);
-
-export const fetchInteractiveImportBookFiles = createThunk(FETCH_INTERACTIVE_IMPORT_TRACKFILES);
-export const clearInteractiveImportBookFiles = createAction(CLEAR_INTERACTIVE_IMPORT_TRACKFILES);
 
 //
 // Action Handlers
@@ -211,7 +195,9 @@ export const actionHandlers = handleThunks({
         downloadId: item.downloadId,
         additionalFile: item.additionalFile,
         replaceExistingFiles: item.replaceExistingFiles,
-        disableReleaseSwitching: item.disableReleaseSwitching
+        disableReleaseSwitching: item.disableReleaseSwitching,
+        recording: item.recording,
+        recordingMode: item.recordingMode
       };
     });
 
@@ -252,9 +238,7 @@ export const actionHandlers = handleThunks({
     });
   },
 
-  [FETCH_INTERACTIVE_IMPORT_BOOKS]: createFetchHandler(booksSection, '/book'),
-
-  [FETCH_INTERACTIVE_IMPORT_TRACKFILES]: createFetchHandler(bookFilesSection, '/bookFile')
+  [FETCH_INTERACTIVE_IMPORT_BOOKS]: createFetchHandler(booksSection, '/book')
 });
 
 //
@@ -340,12 +324,6 @@ export const reducers = createHandleActions({
   [CLEAR_INTERACTIVE_IMPORT_BOOKS]: (state) => {
     return updateSectionState(state, booksSection, {
       ...defaultState.books
-    });
-  },
-
-  [CLEAR_INTERACTIVE_IMPORT_TRACKFILES]: (state) => {
-    return updateSectionState(state, bookFilesSection, {
-      ...defaultState.bookFiles
     });
   }
 

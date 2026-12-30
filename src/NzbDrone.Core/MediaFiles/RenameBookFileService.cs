@@ -72,12 +72,12 @@ namespace NzbDrone.Core.MediaFiles
 
         private IEnumerable<RenameBookFilePreview> GetPreviews(Author author, List<BookFile> files)
         {
-            var counts = files.GroupBy(x => x.EditionId).ToDictionary(g => g.Key, g => g.Count());
+            var counts = CountParts(files);
 
             foreach (var f in files)
             {
                 var file = f;
-                file.PartCount = counts[file.EditionId];
+                file.PartCount = counts[PartKey(file)];
 
                 var book = file.Edition.Value;
                 var bookFilePath = file.Path;
@@ -110,16 +110,27 @@ namespace NzbDrone.Core.MediaFiles
             }
         }
 
+        // Two recordings of one book are not two parts of it.
+        private static Dictionary<(int EditionId, string Recording), int> CountParts(List<BookFile> files)
+        {
+            return files.GroupBy(PartKey).ToDictionary(g => g.Key, g => g.Count());
+        }
+
+        private static (int EditionId, string Recording) PartKey(BookFile file)
+        {
+            return (file.EditionId, BookRecording.CleanName(file.Recording)?.ToLowerInvariant() ?? string.Empty);
+        }
+
         private void RenameFiles(List<BookFile> bookFiles, Author author)
         {
             var allFiles = _mediaFileService.GetFilesByAuthor(author.Id);
-            var counts = allFiles.GroupBy(x => x.EditionId).ToDictionary(g => g.Key, g => g.Count());
+            var counts = CountParts(allFiles);
             var renamed = new List<RenamedBookFile>();
 
             foreach (var bookFile in bookFiles)
             {
                 var previousPath = bookFile.Path;
-                bookFile.PartCount = counts[bookFile.EditionId];
+                bookFile.PartCount = counts[PartKey(bookFile)];
 
                 try
                 {

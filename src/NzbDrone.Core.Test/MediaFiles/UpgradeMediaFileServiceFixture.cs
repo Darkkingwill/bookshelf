@@ -122,6 +122,62 @@ namespace NzbDrone.Core.Test.MediaFiles
             Subject.UpgradeBookFile(_trackFile, _localTrack).OldFiles.Count.Should().Be(1);
         }
 
+        private void GivenRecordings(params string[] recordings)
+        {
+            var files = new List<BookFile>();
+
+            foreach (var recording in recordings)
+            {
+                files.Add(new BookFile
+                {
+                    Id = files.Count + 1,
+                    Path = Path.Combine(_rootPath, recording ?? "main", "book.m4b"),
+                    Recording = recording
+                });
+            }
+
+            _localTrack.Book = Builder<Book>.CreateNew()
+                .With(e => e.BookFiles = new LazyLoaded<List<BookFile>>(files))
+                .Build();
+        }
+
+        [TestCase(null, 1)]
+        [TestCase("Jane Doe", 2)]
+        [TestCase("jane doe", 2)]
+        public void should_only_replace_the_recording_that_was_picked(string recording, int expectedId)
+        {
+            GivenRecordings(null, "Jane Doe", "Full Cast");
+            _localTrack.Recording = recording;
+
+            Subject.UpgradeBookFile(_trackFile, _localTrack).OldFiles.Should().OnlyContain(x => x.Id == expectedId).And.HaveCount(1);
+
+            Mocker.GetMock<IMediaFileService>().Verify(v => v.Delete(It.IsAny<BookFile>(), It.IsAny<DeleteMediaFileReason>()), Times.Once());
+            Mocker.GetMock<IRecycleBinProvider>().Verify(v => v.DeleteFile(It.IsAny<string>(), It.IsAny<string>()), Times.Once());
+        }
+
+        [Test]
+        public void should_not_replace_anything_when_both_recordings_are_kept()
+        {
+            GivenRecordings(null, "Full Cast");
+            _localTrack.Recording = "Jane Doe";
+
+            Subject.UpgradeBookFile(_trackFile, _localTrack).OldFiles.Should().BeEmpty();
+
+            Mocker.GetMock<IMediaFileService>().Verify(v => v.Delete(It.IsAny<BookFile>(), It.IsAny<DeleteMediaFileReason>()), Times.Never());
+            Mocker.GetMock<IRecycleBinProvider>().Verify(v => v.DeleteFile(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_never_remove_a_file_of_the_same_import()
+        {
+            GivenRecordings(null, "Jane Doe");
+            _localTrack.ImportedPaths = new List<string> { Path.Combine(_rootPath, "main", "book.m4b") };
+
+            Subject.RemoveReplacedFiles(_localTrack).Should().BeEmpty();
+
+            Mocker.GetMock<IRecycleBinProvider>().Verify(v => v.DeleteFile(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
         [Test]
         [Ignore("Pending readarr fix")]
         public void should_import_if_existing_file_doesnt_exist_in_db()

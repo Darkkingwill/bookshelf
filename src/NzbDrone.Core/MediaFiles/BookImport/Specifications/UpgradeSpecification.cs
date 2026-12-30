@@ -26,7 +26,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Specifications
 
         public Decision IsSatisfiedBy(LocalBook item, DownloadClientItem downloadClientItem)
         {
-            var files = item.Book?.BookFiles?.Value;
+            // Only the recording this file would replace matters; the book's other recordings stay as they are.
+            var files = item.Book?.BookFiles?.Value?.Where(x => BookRecording.IsSame(x.Recording, item.Recording)).ToList();
             if (files == null || !files.Any())
             {
                 // No existing books, skip.  This guards against new authors not having a QualityProfile.

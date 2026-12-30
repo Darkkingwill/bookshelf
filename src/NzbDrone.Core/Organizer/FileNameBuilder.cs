@@ -121,6 +121,13 @@ namespace NzbDrone.Core.Organizer
                 }
             }
 
+            // An additional recording gets its own folder next to the main one, whatever the format looks like.
+            if (components.Any() && bookFile.Recording.IsNotNullOrWhiteSpace())
+            {
+                var index = Math.Max(0, components.Count - 2);
+                components[index] = BookRecording.AddToFolder(components[index], bookFile.Recording);
+            }
+
             return Path.Combine(components.ToArray());
         }
 

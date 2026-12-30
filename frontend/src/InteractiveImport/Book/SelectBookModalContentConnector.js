@@ -65,6 +65,10 @@ class SelectBookModalContentConnector extends Component {
         id,
         book,
         foreignEditionId: undefined,
+        recording: undefined,
+        recordingMode: undefined,
+        existingRecordings: [],
+        needsRecordingChoice: true,
         rejections: []
       });
     });

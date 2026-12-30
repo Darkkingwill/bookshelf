@@ -133,6 +133,94 @@ namespace NzbDrone.Core.Test.MediaFiles
             result.Where(i => i.Result == ImportResultType.Imported).Should().HaveCount(_approvedDecisions.Count);
         }
 
+        private ImportDecision<LocalBook> GivenAnotherCopy(string recording, Edition edition = null)
+        {
+            var first = _approvedDecisions.First().Item;
+
+            return new ImportDecision<LocalBook>(new LocalBook
+            {
+                Author = first.Author,
+                Book = first.Book,
+                Edition = edition ?? first.Edition,
+                Part = 1,
+                Path = Path.Combine(first.Author.Path, recording ?? "other", "copy.m4b"),
+                Quality = new QualityModel(Quality.M4B),
+                Recording = recording,
+                Narrator = recording,
+                FileTrackInfo = new ParsedTrackInfo()
+            });
+        }
+
+        [Test]
+        public void should_import_two_recordings_of_one_book()
+        {
+            var all = new List<ImportDecision<LocalBook>> { _approvedDecisions.First(), GivenAnotherCopy("Jane Doe") };
+
+            Subject.Import(all, false).Should().OnlyContain(i => i.Result == ImportResultType.Imported).And.HaveCount(2);
+        }
+
+        [Test]
+        public void should_not_import_one_recording_twice()
+        {
+            var all = new List<ImportDecision<LocalBook>> { _approvedDecisions.First(), GivenAnotherCopy(null) };
+
+            Subject.Import(all, false).Where(i => i.Result == ImportResultType.Imported).Should().HaveCount(1);
+        }
+
+        [Test]
+        public void should_store_the_recording_and_its_narrator()
+        {
+            Subject.Import(new List<ImportDecision<LocalBook>> { GivenAnotherCopy("Jane Doe") }, true);
+
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Verify(v => v.UpgradeBookFile(It.Is<BookFile>(f => f.Recording == "Jane Doe" && f.Narrator == "Jane Doe"), It.IsAny<LocalBook>(), It.IsAny<bool>()), Times.Once());
+        }
+
+        [Test]
+        public void should_put_an_additional_recording_on_the_edition_of_the_other_files()
+        {
+            var book = _approvedDecisions.First().Item.Book;
+            var used = _approvedDecisions.First().Item.Edition;
+            var matched = Builder<Edition>.CreateNew()
+                .With(e => e.Id = 99)
+                .With(e => e.ForeignEditionId = "99")
+                .With(e => e.Book = book)
+                .Build();
+
+            book.Editions = new List<Edition> { used, matched };
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFilesByBook(book.Id))
+                .Returns(new List<BookFile> { new BookFile { Id = 5, EditionId = used.Id, Path = "/library/book.m4b".AsOsAgnostic() } });
+
+            Mocker.GetMock<IEditionService>()
+                .Setup(s => s.GetEdition(used.Id))
+                .Returns(used);
+
+            Subject.Import(new List<ImportDecision<LocalBook>> { GivenAnotherCopy("Jane Doe", matched) }, true);
+
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Verify(v => v.UpgradeBookFile(It.Is<BookFile>(f => f.EditionId == used.Id), It.IsAny<LocalBook>(), It.IsAny<bool>()), Times.Once());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_only_remove_the_replaced_recording_for_a_library_file_when_asked_to(bool replace)
+        {
+            var copy = GivenAnotherCopy("Jane Doe");
+            copy.Item.ExistingFile = true;
+            copy.Item.ReplaceRecording = replace;
+
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Setup(v => v.RemoveReplacedFiles(It.IsAny<LocalBook>()))
+                  .Returns(new List<BookFile>());
+
+            Subject.Import(new List<ImportDecision<LocalBook>> { copy }, false);
+
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Verify(v => v.RemoveReplacedFiles(copy.Item), replace ? Times.Once() : Times.Never());
+        }
+
         [Test]
         public void should_move_new_downloads()
         {

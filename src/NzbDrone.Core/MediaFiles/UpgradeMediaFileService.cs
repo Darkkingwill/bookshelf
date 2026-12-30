@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.Linq;
 using NLog;
+using NzbDrone.Common;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaFiles.BookImport;
@@ -10,6 +12,7 @@ namespace NzbDrone.Core.MediaFiles
     public interface IUpgradeMediaFiles
     {
         BookFileMoveResult UpgradeBookFile(BookFile bookFile, LocalBook localBook, bool copyOnly = false);
+        List<BookFile> RemoveReplacedFiles(LocalBook localBook);
     }
 
     public class UpgradeMediaFileService : IUpgradeMediaFiles
@@ -38,8 +41,34 @@ namespace NzbDrone.Core.MediaFiles
 
         public BookFileMoveResult UpgradeBookFile(BookFile bookFile, LocalBook localBook, bool copyOnly = false)
         {
-            var moveFileResult = new BookFileMoveResult();
-            var existingFiles = localBook.Book.BookFiles.Value;
+            var moveFileResult = new BookFileMoveResult
+            {
+                OldFiles = RemoveReplacedFiles(localBook)
+            };
+
+            if (copyOnly)
+            {
+                moveFileResult.BookFile = _bookFileMover.CopyBookFile(bookFile, localBook);
+            }
+            else
+            {
+                moveFileResult.BookFile = _bookFileMover.MoveBookFile(bookFile, localBook);
+            }
+
+            _metadataTagService.WriteTags(bookFile, true);
+
+            return moveFileResult;
+        }
+
+        // Only the recording the new file belongs to is replaced; the book's other recordings are not touched.
+        public List<BookFile> RemoveReplacedFiles(LocalBook localBook)
+        {
+            var removedFiles = new List<BookFile>();
+            var importedPaths = localBook.ImportedPaths ?? new List<string>();
+            var existingFiles = localBook.Book.BookFiles.Value
+                .Where(x => BookRecording.IsSame(x.Recording, localBook.Recording))
+                .Where(x => !importedPaths.Contains(x.Path, PathEqualityComparer.Instance))
+                .ToList();
 
             var rootFolderPath = _diskProvider.GetParentFolder(localBook.Author.Path);
 
@@ -61,22 +90,11 @@ namespace NzbDrone.Core.MediaFiles
                     _recycleBinProvider.DeleteFile(bookFilePath, subfolder);
                 }
 
-                moveFileResult.OldFiles.Add(file);
+                removedFiles.Add(file);
                 _mediaFileService.Delete(file, DeleteMediaFileReason.Upgrade);
             }
 
-            if (copyOnly)
-            {
-                moveFileResult.BookFile = _bookFileMover.CopyBookFile(bookFile, localBook);
-            }
-            else
-            {
-                moveFileResult.BookFile = _bookFileMover.MoveBookFile(bookFile, localBook);
-            }
-
-            _metadataTagService.WriteTags(bookFile, true);
-
-            return moveFileResult;
+            return removedFiles;
         }
     }
 }

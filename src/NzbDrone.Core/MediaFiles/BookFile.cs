@@ -23,6 +23,12 @@ namespace NzbDrone.Core.MediaFiles
         public int EditionId { get; set; }
         public int Part { get; set; }
 
+        // The name of an additional recording of the book. Null is the main recording.
+        public string Recording { get; set; }
+
+        // Null when the file has not been looked at yet, empty when it names nobody.
+        public string Narrator { get; set; }
+
         // These are queried from the database
         public LazyLoaded<Author> Author { get; set; }
         public LazyLoaded<Edition> Edition { get; set; }

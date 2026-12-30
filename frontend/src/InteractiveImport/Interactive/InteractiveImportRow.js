@@ -17,11 +17,20 @@ import SelectAuthorModal from 'InteractiveImport/Author/SelectAuthorModal';
 import SelectBookModal from 'InteractiveImport/Book/SelectBookModal';
 import SelectIndexerFlagsModal from 'InteractiveImport/IndexerFlags/SelectIndexerFlagsModal';
 import SelectQualityModal from 'InteractiveImport/Quality/SelectQualityModal';
+import SelectRecordingModal from 'InteractiveImport/Recording/SelectRecordingModal';
 import SelectReleaseGroupModal from 'InteractiveImport/ReleaseGroup/SelectReleaseGroupModal';
 import formatBytes from 'Utilities/Number/formatBytes';
 import translate from 'Utilities/String/translate';
 import InteractiveImportRowCellPlaceholder from './InteractiveImportRowCellPlaceholder';
 import styles from './InteractiveImportRow.css';
+
+function getRecordingText(recordingMode, recording) {
+  if (recordingMode === 'keepBoth') {
+    return translate('KeepBothAs', { recording });
+  }
+
+  return translate('ReplacesRecording', { recording: recording || translate('MainRecording') });
+}
 
 class InteractiveImportRow extends Component {
 
@@ -35,6 +44,7 @@ class InteractiveImportRow extends Component {
       isDetailsModalOpen: false,
       isSelectAuthorModalOpen: false,
       isSelectBookModalOpen: false,
+      isSelectRecordingModalOpen: false,
       isSelectReleaseGroupModalOpen: false,
       isSelectQualityModalOpen: false,
       isSelectIndexerFlagsModalOpen: false
@@ -69,6 +79,7 @@ class InteractiveImportRow extends Component {
       book,
       foreignEditionId,
       quality,
+      needsRecordingChoice,
       isSelected,
       onValidRowChange
     } = this.props;
@@ -78,6 +89,7 @@ class InteractiveImportRow extends Component {
       prevProps.book === book &&
       prevProps.foreignEditionId === foreignEditionId &&
       prevProps.quality === quality &&
+      prevProps.needsRecordingChoice === needsRecordingChoice &&
       prevProps.isSelected === isSelected
     ) {
       return;
@@ -87,7 +99,8 @@ class InteractiveImportRow extends Component {
       author &&
       book &&
       foreignEditionId &&
-      quality
+      quality &&
+      !needsRecordingChoice
     );
 
     if (isSelected && !isValid) {
@@ -130,6 +143,10 @@ class InteractiveImportRow extends Component {
     this.setState({ isSelectBookModalOpen: true });
   };
 
+  onSelectRecordingPress = () => {
+    this.setState({ isSelectRecordingModalOpen: true });
+  };
+
   onSelectReleaseGroupPress = () => {
     this.setState({ isSelectReleaseGroupModalOpen: true });
   };
@@ -149,6 +166,11 @@ class InteractiveImportRow extends Component {
 
   onSelectBookModalClose = (changed) => {
     this.setState({ isSelectBookModalOpen: false });
+    this.selectRowAfterChange(changed);
+  };
+
+  onSelectRecordingModalClose = (changed) => {
+    this.setState({ isSelectRecordingModalOpen: false });
     this.selectRowAfterChange(changed);
   };
 
@@ -178,6 +200,10 @@ class InteractiveImportRow extends Component {
       author,
       book,
       quality,
+      recording,
+      recordingMode,
+      existingRecordings,
+      needsRecordingChoice,
       releaseGroup,
       size,
       customFormats,
@@ -195,6 +221,7 @@ class InteractiveImportRow extends Component {
       isDetailsModalOpen,
       isSelectAuthorModalOpen,
       isSelectBookModalOpen,
+      isSelectRecordingModalOpen,
       isSelectReleaseGroupModalOpen,
       isSelectQualityModalOpen,
       isSelectIndexerFlagsModalOpen
@@ -234,6 +261,8 @@ class InteractiveImportRow extends Component {
     );
 
     const isIndexerFlagsColumnVisible = columns.find((c) => c.name === 'indexerFlags')?.isVisible ?? false;
+    const isRecordingColumnVisible = columns.find((c) => c.name === 'recording')?.isVisible ?? false;
+    const hasExistingRecordings = !!book && !isReprocessing && !!existingRecordings?.length;
 
     return (
       <TableRow
@@ -271,6 +300,28 @@ class InteractiveImportRow extends Component {
             showBookNumberPlaceholder ? <InteractiveImportRowCellPlaceholder /> : bookTitle
           }
         </TableRowCellButton>
+
+        {
+          isRecordingColumnVisible ?
+            <TableRowCellButton
+              isDisabled={!hasExistingRecordings}
+              title={hasExistingRecordings ? translate('ClickToChooseRecording') : undefined}
+              onPress={this.onSelectRecordingPress}
+            >
+              {
+                hasExistingRecordings && needsRecordingChoice ?
+                  <InteractiveImportRowCellPlaceholder /> :
+                  null
+              }
+
+              {
+                hasExistingRecordings && !needsRecordingChoice ?
+                  getRecordingText(recordingMode, recording) :
+                  null
+              }
+            </TableRowCellButton> :
+            null
+        }
 
         <TableRowCellButton
           title={translate('ClickToChangeReleaseGroup')}
@@ -405,6 +456,12 @@ class InteractiveImportRow extends Component {
           onModalClose={this.onSelectBookModalClose}
         />
 
+        <SelectRecordingModal
+          isOpen={isSelectRecordingModalOpen}
+          id={id}
+          onModalClose={this.onSelectRecordingModalClose}
+        />
+
         <SelectReleaseGroupModal
           isOpen={isSelectReleaseGroupModalOpen}
           ids={[id]}
@@ -440,6 +497,10 @@ InteractiveImportRow.propTypes = {
   author: PropTypes.object,
   book: PropTypes.object,
   foreignEditionId: PropTypes.string,
+  recording: PropTypes.string,
+  recordingMode: PropTypes.string,
+  existingRecordings: PropTypes.arrayOf(PropTypes.object),
+  needsRecordingChoice: PropTypes.bool,
   releaseGroup: PropTypes.string,
   quality: PropTypes.object,
   size: PropTypes.number.isRequired,

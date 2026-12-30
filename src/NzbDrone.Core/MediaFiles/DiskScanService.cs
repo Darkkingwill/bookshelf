@@ -181,6 +181,8 @@ namespace NzbDrone.Core.MediaFiles
                     DateAdded = DateTime.UtcNow,
                     Quality = decision.Item.Quality,
                     MediaInfo = decision.Item.FileTrackInfo.MediaInfo,
+                    Recording = BookRecording.CleanName(decision.Item.Recording),
+                    Narrator = decision.Item.Narrator,
                     Edition = decision.Item.Edition
                 })
                 .ToList();
@@ -207,6 +209,7 @@ namespace NzbDrone.Core.MediaFiles
                     x.File.Modified = x.Item.Modified;
                     x.File.MediaInfo = x.Item.FileTrackInfo.MediaInfo;
                     x.File.Quality = x.Item.Quality;
+                    x.File.Narrator = x.File.Narrator.IsNullOrWhiteSpace() ? x.Item.Narrator : x.File.Narrator;
                     return x.File;
                 })
                 .ToList();

@@ -133,6 +133,7 @@ namespace NzbDrone.Core.Books
             .Join<Book, Edition>((b, e) => b.Id == e.BookId)
             .LeftJoin<Edition, BookFile>((t, f) => t.Id == f.EditionId)
             .Where<Edition>(e => e.Monitored == true)
+            .Where<BookFile>(f => f.Recording == null)
             .Where(BuildQualityCutoffWhereClause(qualitiesBelowCutoff));
 
         private string BuildQualityCutoffWhereClause(List<QualitiesBelowCutoff> qualitiesBelowCutoff)

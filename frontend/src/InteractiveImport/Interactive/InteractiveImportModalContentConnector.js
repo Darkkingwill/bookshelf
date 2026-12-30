@@ -13,6 +13,7 @@ import {
   setInteractiveImportSort,
   updateInteractiveImportItem } from 'Store/Actions/interactiveImportActions';
 import createClientSideCollectionSelector from 'Store/Selectors/createClientSideCollectionSelector';
+import translate from 'Utilities/String/translate';
 import InteractiveImportModalContent from './InteractiveImportModalContent';
 
 function createMapStateToProps() {
@@ -44,8 +45,7 @@ class InteractiveImportModalContentConnector extends Component {
 
     this.state = {
       interactiveImportErrorMessage: null,
-      filterExistingFiles: props.filterExistingFiles,
-      replaceExistingFiles: props.replaceExistingFiles
+      filterExistingFiles: props.filterExistingFiles
     };
   }
 
@@ -53,12 +53,12 @@ class InteractiveImportModalContentConnector extends Component {
     const {
       authorId,
       downloadId,
-      folder
+      folder,
+      replaceExistingFiles
     } = this.props;
 
     const {
-      filterExistingFiles,
-      replaceExistingFiles
+      filterExistingFiles
     } = this.state;
 
     this.props.fetchInteractiveImportItems({
@@ -72,16 +72,15 @@ class InteractiveImportModalContentConnector extends Component {
 
   componentDidUpdate(prevProps, prevState) {
     const {
-      filterExistingFiles,
-      replaceExistingFiles
+      filterExistingFiles
     } = this.state;
 
-    if (prevState.filterExistingFiles !== filterExistingFiles ||
-        prevState.replaceExistingFiles !== replaceExistingFiles) {
+    if (prevState.filterExistingFiles !== filterExistingFiles) {
       const {
         authorId,
         downloadId,
-        folder
+        folder,
+        replaceExistingFiles
       } = this.props;
 
       this.props.fetchInteractiveImportItems({
@@ -109,10 +108,6 @@ class InteractiveImportModalContentConnector extends Component {
     this.setState({ filterExistingFiles });
   };
 
-  onReplaceExistingFilesChange = (replaceExistingFiles) => {
-    this.setState({ replaceExistingFiles });
-  };
-
   onImportModeChange = (importMode) => {
     this.props.setInteractiveImportMode({ importMode });
   };
@@ -135,7 +130,10 @@ class InteractiveImportModalContentConnector extends Component {
           foreignEditionId,
           quality,
           indexerFlags,
-          disableReleaseSwitching
+          disableReleaseSwitching,
+          recording,
+          recordingMode,
+          needsRecordingChoice
         } = item;
 
         if (!author) {
@@ -153,6 +151,11 @@ class InteractiveImportModalContentConnector extends Component {
           return false;
         }
 
+        if (needsRecordingChoice) {
+          this.setState({ interactiveImportErrorMessage: translate('RecordingMustBeChosen') });
+          return false;
+        }
+
         files.push({
           path: item.path,
           authorId: author.id,
@@ -161,7 +164,9 @@ class InteractiveImportModalContentConnector extends Component {
           quality,
           indexerFlags,
           downloadId: this.props.downloadId,
-          disableReleaseSwitching
+          disableReleaseSwitching,
+          recording,
+          recordingMode
         });
       }
     });
@@ -174,7 +179,7 @@ class InteractiveImportModalContentConnector extends Component {
       name: commandNames.INTERACTIVE_IMPORT,
       files,
       importMode,
-      replaceExistingFiles: this.state.replaceExistingFiles
+      replaceExistingFiles: this.props.replaceExistingFiles
     });
 
     this.props.onModalClose();
@@ -186,8 +191,7 @@ class InteractiveImportModalContentConnector extends Component {
   render() {
     const {
       interactiveImportErrorMessage,
-      filterExistingFiles,
-      replaceExistingFiles
+      filterExistingFiles
     } = this.state;
 
     return (
@@ -195,10 +199,8 @@ class InteractiveImportModalContentConnector extends Component {
         {...this.props}
         interactiveImportErrorMessage={interactiveImportErrorMessage}
         filterExistingFiles={filterExistingFiles}
-        replaceExistingFiles={replaceExistingFiles}
         onSortPress={this.onSortPress}
         onFilterExistingFilesChange={this.onFilterExistingFilesChange}
-        onReplaceExistingFilesChange={this.onReplaceExistingFilesChange}
         onImportModeChange={this.onImportModeChange}
         onImportSelectedPress={this.onImportSelectedPress}
       />
