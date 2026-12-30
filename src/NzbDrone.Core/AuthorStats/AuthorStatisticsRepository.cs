@@ -49,6 +49,8 @@ namespace NzbDrone.Core.AuthorStats
         {
             var trueIndicator = _database.DatabaseType == DatabaseType.PostgreSQL ? "true" : "1";
 
+            // Every edition is joined, not only the monitored one: a book owns the files of all its
+            // editions. A file belongs to one edition, so nothing is counted twice.
             return new SqlBuilder(_database.DatabaseType)
             .Select($@"""Authors"".""Id"" AS ""AuthorId"",
                      ""Books"".""Id"" AS ""BookId"",
@@ -60,7 +62,6 @@ namespace NzbDrone.Core.AuthorStats
             .Join<Edition, Book>((e, b) => e.BookId == b.Id)
             .Join<Book, Author>((book, author) => book.AuthorMetadataId == author.AuthorMetadataId)
             .LeftJoin<Edition, BookFile>((t, f) => t.Id == f.EditionId)
-            .Where<Edition>(x => x.Monitored == true)
             .GroupBy<Author>(x => x.Id)
             .GroupBy<Book>(x => x.Id)
             .AddParameters(new Dictionary<string, object> { { "currentDate", DateTime.UtcNow } });
