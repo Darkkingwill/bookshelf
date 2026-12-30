@@ -29,6 +29,12 @@ namespace Readarr.Api.V1.ManualImport
         public bool AdditionalFile { get; set; }
         public bool ReplaceExistingFiles { get; set; }
         public bool DisableReleaseSwitching { get; set; }
+        public string Narrator { get; set; }
+        public int? Duration { get; set; }
+        public List<RecordingResource> ExistingRecordings { get; set; }
+        public string Recording { get; set; }
+        public RecordingImportMode RecordingMode { get; set; }
+        public bool NeedsRecordingChoice { get; set; }
     }
 
     public static class ManualImportResourceMapper
@@ -60,7 +66,13 @@ namespace Readarr.Api.V1.ManualImport
                 AudioTags = model.Tags,
                 AdditionalFile = model.AdditionalFile,
                 ReplaceExistingFiles = model.ReplaceExistingFiles,
-                DisableReleaseSwitching = model.DisableReleaseSwitching
+                DisableReleaseSwitching = model.DisableReleaseSwitching,
+                Narrator = model.Narrator,
+                Duration = model.Duration > 0 ? model.Duration : null,
+                ExistingRecordings = model.ExistingRecordings.Select(x => x.ToResource()).ToList(),
+                Recording = model.Recording,
+                RecordingMode = model.RecordingMode,
+                NeedsRecordingChoice = model.NeedsRecordingChoice
             };
         }
 

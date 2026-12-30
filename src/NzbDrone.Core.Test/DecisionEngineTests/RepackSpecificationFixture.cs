@@ -39,6 +39,7 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             _trackFiles = Builder<BookFile>.CreateListOfSize(3)
                                             .All()
                                             .With(t => t.EditionId = _books.First().Id)
+                                            .With(t => t.Recording = null)
                                             .BuildList();
 
             Mocker.GetMock<IMediaFileService>()

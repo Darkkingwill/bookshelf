@@ -13,6 +13,7 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
         public ManualImportItem()
         {
             CustomFormats = new List<CustomFormat>();
+            ExistingRecordings = new List<RecordingInfo>();
         }
 
         public string Path { get; set; }
@@ -31,5 +32,16 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Manual
         public bool AdditionalFile { get; set; }
         public bool ReplaceExistingFiles { get; set; }
         public bool DisableReleaseSwitching { get; set; }
+
+        // Who reads this copy and how long it is, all of its files together
+        public string Narrator { get; set; }
+        public int Duration { get; set; }
+
+        // What the library already has of the book, and what importing this copy does to it. When it is not clear
+        // that the copy is one of those recordings, somebody has to choose before it can be imported.
+        public List<RecordingInfo> ExistingRecordings { get; set; }
+        public string Recording { get; set; }
+        public RecordingImportMode RecordingMode { get; set; }
+        public bool NeedsRecordingChoice { get; set; }
     }
 }

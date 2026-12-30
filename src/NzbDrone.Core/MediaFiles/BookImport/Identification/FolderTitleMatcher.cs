@@ -48,6 +48,9 @@ namespace NzbDrone.Core.MediaFiles.BookImport.Identification
             name = SeriesPrefix.Replace(name, string.Empty);
             name = LeadingDash.Replace(name, string.Empty);
 
+            // "Title {Narrator}" is the folder of an additional recording of that title.
+            name = BookRecording.RemoveFromFolder(name);
+
             return name.Trim();
         }
 

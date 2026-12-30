@@ -1,0 +1,12 @@
+.recording {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.name {
+  font-weight: bold;
+}
+
+.details {
+  color: var(--helpTextColor);
+}

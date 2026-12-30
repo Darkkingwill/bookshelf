@@ -32,6 +32,7 @@ namespace NzbDrone.Core.MediaFiles
         List<BookFile> GetFileWithPath(List<string> path);
         BookFile GetFileWithPath(string path);
         void UpdateMediaInfo(List<BookFile> bookFiles);
+        void UpdateRecordingInfo(List<BookFile> bookFiles);
     }
 
     public class MediaFileService : IMediaFileService,
@@ -205,6 +206,11 @@ namespace NzbDrone.Core.MediaFiles
         public void UpdateMediaInfo(List<BookFile> bookFiles)
         {
             _mediaFileRepository.SetFields(bookFiles, t => t.MediaInfo);
+        }
+
+        public void UpdateRecordingInfo(List<BookFile> bookFiles)
+        {
+            _mediaFileRepository.SetFields(bookFiles, t => t.Narrator, t => t.MediaInfo);
         }
 
         public void Handle(AuthorMovedEvent message)

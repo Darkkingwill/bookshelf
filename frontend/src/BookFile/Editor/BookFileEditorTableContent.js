@@ -120,6 +120,9 @@ class BookFileEditorTableContent extends Component {
 
     const hasSelectedFiles = this.getSelectedIds().length > 0;
 
+    // The list can hold the files of many books
+    const booksWithSeveralRecordings = items.filter((item) => item.recording).map((item) => item.bookId);
+
     return (
       <div>
         {
@@ -162,6 +165,7 @@ class BookFileEditorTableContent extends Component {
                           key={item.id}
                           isSelected={selectedState[item.id]}
                           {...item}
+                          hasSeveralRecordings={booksWithSeveralRecordings.includes(item.bookId)}
                           onSelectedChange={this.onSelectedChange}
                           deleteBookFile={dispatchDeleteBookFile}
                         />

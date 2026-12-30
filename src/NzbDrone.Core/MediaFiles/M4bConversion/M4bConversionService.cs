@@ -70,6 +70,37 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
                 return;
             }
 
+            // Every recording of every edition becomes an M4B of its own. One that already is a single M4B is left alone:
+            // the new file would get the same name, and so overwrite the only copy.
+            var toConvert = existingFiles
+                .GroupBy(f => (f.EditionId, Recording: (BookRecording.CleanName(f.Recording) ?? string.Empty).ToUpperInvariant()))
+                .OrderBy(g => g.Key.EditionId)
+                .ThenBy(g => g.Key.Recording, StringComparer.Ordinal)
+                .Select(g => g.ToList())
+                .Where(r => !IsSingleM4b(r))
+                .ToList();
+
+            if (toConvert.Empty())
+            {
+                _logger.ProgressInfo("Nothing to convert, '{0}' is an M4B already", book.Title);
+                return;
+            }
+
+            foreach (var files in toConvert)
+            {
+                ConvertRecording(author, book, files);
+            }
+        }
+
+        private static bool IsSingleM4b(List<BookFile> files)
+        {
+            return files.Count == 1 && ".m4b".Equals(Path.GetExtension(files.First().Path), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void ConvertRecording(Author author, Book book, List<BookFile> existingFiles)
+        {
+            var recording = BookRecording.CleanName(existingFiles.First().Recording);
+            var narrator = existingFiles.Select(f => BookRecording.CleanNarrator(f.Narrator)).FirstOrDefault(n => n != null);
             var edition = _editionService.GetEdition(existingFiles.First().EditionId);
 
             // Multi-part downloads are almost always already numbered in track order by the
@@ -92,7 +123,13 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
 
             var coverPath = FindCoverPath(book, edition);
 
-            var destinationPath = BuildDestinationPath(author, edition);
+            var destinationPath = BuildDestinationPath(author, edition, recording);
+
+            if (_diskProvider.FileExists(destinationPath))
+            {
+                throw new InvalidOperationException($"'{destinationPath}' already exists - rename or remove it before converting. No files were changed.");
+            }
+
             var destinationFolder = Path.GetDirectoryName(destinationPath);
             if (destinationFolder.IsNotNullOrWhiteSpace())
             {
@@ -108,12 +145,14 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
 
             var tempOutputPath = Path.Combine(Path.GetTempPath(), $"m4b-convert-{Guid.NewGuid()}.m4b");
 
+            var tags = BuildTags(author, book, edition, orderedFiles, recording, narrator);
+
             try
             {
                 _ffmpegBuilder.BuildM4b(
                     orderedFiles.Select(f => f.Path).ToList(),
                     chapterTitles,
-                    BuildTags(author, book, edition, orderedFiles),
+                    tags,
                     coverPath,
                     tempOutputPath);
 
@@ -122,7 +161,7 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
                     throw new InvalidOperationException("ffmpeg did not produce a usable output file");
                 }
 
-                _diskProvider.MoveFile(tempOutputPath, destinationPath, true);
+                _diskProvider.MoveFile(tempOutputPath, destinationPath);
 
                 var newSize = _diskProvider.GetFileSize(destinationPath);
 
@@ -142,6 +181,8 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
                     Quality = new QualityModel(Quality.M4B),
                     EditionId = edition.Id,
                     Edition = edition,
+                    Recording = recording,
+                    Narrator = tags.Narrator,
                     Part = 1
                 };
 
@@ -180,15 +221,16 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
             }
         }
 
-        private string BuildDestinationPath(Author author, Edition edition)
+        private string BuildDestinationPath(Author author, Edition edition, string recording)
         {
-            // BuildBookFileName only reads Quality/extension-relevant fields off the BookFile
-            // it's given, not Path, so a placeholder with the real target Quality is enough
+            // BuildBookFileName only reads Quality/extension-relevant fields and the recording off the
+            // BookFile it's given, not Path, so a placeholder with the real target Quality is enough
             // to get a naming-template-correct filename before the real BookFile row exists.
             var placeholder = new BookFile
             {
                 EditionId = edition.Id,
-                Quality = new QualityModel(Quality.M4B)
+                Quality = new QualityModel(Quality.M4B),
+                Recording = recording
             };
 
             var fileName = _buildFileNames.BuildBookFileName(author, edition, placeholder);
@@ -197,7 +239,7 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
 
         // Title, artist and year come from the book the file is attached to. The narrator comes from the
         // release the book was grabbed as ("narrated by X"), falling back to what the uploader tagged.
-        private M4bTags BuildTags(Author author, Book book, Edition edition, List<BookFile> orderedFiles)
+        private M4bTags BuildTags(Author author, Book book, Edition edition, List<BookFile> orderedFiles, string recording, string narrator)
         {
             var title = edition.Title.IsNotNullOrWhiteSpace() ? edition.Title : book.Title;
             var authorName = author.Metadata.Value.Name;
@@ -209,7 +251,11 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
                 AlbumArtist = authorName,
                 Year = PickYear(book.ReleaseDate, edition.ReleaseDate),
                 Description = CleanDescription(edition.Overview),
-                Narrator = FindNarrator(book, authorName, orderedFiles),
+
+                // An author's name in the narrator's place is usually just a sloppy tag; look for better first.
+                Narrator = narrator == null || narrator.Equals(authorName, StringComparison.OrdinalIgnoreCase) ?
+                    FindNarrator(book, authorName, orderedFiles, recording) :
+                    narrator,
                 Genres = book.Genres
             };
         }
@@ -256,11 +302,14 @@ namespace NzbDrone.Core.MediaFiles.M4bConversion
             return CleanChapterTitle(Path.GetFileNameWithoutExtension(path));
         }
 
-        private string FindNarrator(Book book, string authorName, List<BookFile> orderedFiles)
+        private string FindNarrator(Book book, string authorName, List<BookFile> orderedFiles, string recording)
         {
             try
             {
-                var grabbed = AudiobookTagText.NarratorFromGrabs(_historyService.GetByBook(book.Id, EntityHistoryEventType.Grabbed));
+                // The book's latest grab is the main recording, or nothing that says which one it is.
+                var grabbed = recording == null ?
+                    AudiobookTagText.NarratorFromGrabs(_historyService.GetByBook(book.Id, EntityHistoryEventType.Grabbed)) :
+                    null;
 
                 if (grabbed.IsNotNullOrWhiteSpace())
                 {

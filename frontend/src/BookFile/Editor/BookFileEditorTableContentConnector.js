@@ -36,11 +36,13 @@ function createSchemaSelector() {
 function createMapStateToProps() {
   return createSelector(
     (state, { bookId }) => bookId,
+    (state, { authorId }) => authorId,
     createClientSideCollectionSelector('bookFiles'),
     createSchemaSelector(),
     createAuthorSelector(),
     (
       bookId,
+      authorId,
       bookFiles,
       schema,
       author
@@ -51,7 +53,9 @@ function createMapStateToProps() {
       } = bookFiles;
       return {
         ...schema,
-        items,
+
+        // A file that is imported while the page is open is announced whatever book it is for.
+        items: items.filter((item) => (bookId ? item.bookId === bookId : item.authorId === authorId)),
         ...otherProps,
         isDeleting: bookFiles.isDeleting,
         isSaving: bookFiles.isSaving

@@ -72,6 +72,7 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
                   .Setup(c => c.GetConfig()).Returns(_namingConfig);
 
             _trackFile = Builder<BookFile>.CreateNew()
+                .With(e => e.Recording = null)
                 .With(e => e.Part = 1)
                 .With(e => e.PartCount = 1)
                 .With(e => e.Quality = new QualityModel(Quality.MP3))

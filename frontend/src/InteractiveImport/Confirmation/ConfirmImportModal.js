@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import React, { Component } from 'react';
 import Modal from 'Components/Modal/Modal';
-import ConfirmImportModalContentConnector from './ConfirmImportModalContentConnector';
+import ConfirmImportModalContent from './ConfirmImportModalContent';
 
 class ConfirmImportModal extends Component {
 
@@ -20,7 +20,7 @@ class ConfirmImportModal extends Component {
         isOpen={isOpen}
         onModalClose={onModalClose}
       >
-        <ConfirmImportModalContentConnector
+        <ConfirmImportModalContent
           {...otherProps}
           onModalClose={onModalClose}
         />

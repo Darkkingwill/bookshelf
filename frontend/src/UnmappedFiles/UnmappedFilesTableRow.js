@@ -190,7 +190,6 @@ class UnmappedFilesTableRow extends Component {
           showFilterExistingFiles={true}
           filterExistingFiles={false}
           showImportMode={false}
-          showReplaceExistingFiles={false}
           replaceExistingFiles={false}
           onModalClose={this.onInteractiveImportModalClose}
         />

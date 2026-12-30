@@ -1,0 +1,42 @@
+.section {
+  margin-bottom: 30px;
+}
+
+.heading {
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--borderColor);
+  font-weight: bold;
+}
+
+.existing {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+
+  padding: 10px 0;
+}
+
+.replaceButton {
+  composes: button from '~Components/Link/Button.css';
+
+  flex: 0 0 auto;
+}
+
+.keepBoth {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+
+  padding: 10px 0;
+}
+
+.nameInput {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.keepBothButton {
+  composes: button from '~Components/Link/Button.css';
+
+  flex: 0 0 auto;
+}

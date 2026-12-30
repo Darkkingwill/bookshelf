@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using NLog;
+using NzbDrone.Common;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
@@ -116,6 +117,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                     continue;
                 }
 
+                KeepRecordingsOnOneEdition(decisionList);
+
                 var edition = EnsureEditionAdded(decisionList);
 
                 if (edition == null)
@@ -131,12 +134,15 @@ namespace NzbDrone.Core.MediaFiles.BookImport
 
                 // Make sure part numbers are populated for audiobooks
                 // If all audio files and all part numbers are zero, set them by filename order
-                if (decisionList.All(b => MediaFileExtensions.AudioExtensions.Contains(Path.GetExtension(b.Item.Path)) && b.Item.Part == 0))
+                foreach (var recording in decisionList.GroupBy(x => BookRecording.CleanName(x.Item.Recording), StringComparer.OrdinalIgnoreCase))
                 {
-                    var part = 1;
-                    foreach (var d in decisionList.OrderBy(x => PadNumbers.Replace(x.Item.Path)))
+                    if (recording.All(b => MediaFileExtensions.AudioExtensions.Contains(Path.GetExtension(b.Item.Path)) && b.Item.Part == 0))
                     {
-                        d.Item.Part = part++;
+                        var part = 1;
+                        foreach (var d in recording.OrderBy(x => PadNumbers.Replace(x.Item.Path)))
+                        {
+                            d.Item.Part = part++;
+                        }
                     }
                 }
 
@@ -160,6 +166,9 @@ namespace NzbDrone.Core.MediaFiles.BookImport
             _logger.ProgressInfo("Importing {0} files", qualifiedImports.Count);
             _logger.Debug("Importing {0} files. Replace existing: {1}", qualifiedImports.Count, replaceExisting);
 
+            var importedPaths = qualifiedImports.Select(x => x.Item.Path).ToList();
+            qualifiedImports.ForEach(x => x.Item.ImportedPaths = importedPaths);
+
             var filesToAdd = new List<BookFile>(qualifiedImports.Count);
             var trackImportedEvents = new List<TrackImportedEvent>(qualifiedImports.Count);
 
@@ -171,7 +180,9 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                 try
                 {
                     //check if already imported
-                    if (importResults.Where(r => r.ImportDecision.Item.Book.Id == localTrack.Book.Id).Any(r => r.ImportDecision.Item.Part == localTrack.Part))
+                    if (importResults.Where(r => r.ImportDecision.Item.Book.Id == localTrack.Book.Id)
+                                     .Where(r => BookRecording.IsSame(r.ImportDecision.Item.Recording, localTrack.Recording))
+                                     .Any(r => r.ImportDecision.Item.Part == localTrack.Part))
                     {
                         importResults.Add(new ImportResult(importDecision, "Book has already been imported"));
                         continue;
@@ -190,6 +201,8 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                         ReleaseGroup = localTrack.ReleaseGroup,
                         Quality = localTrack.Quality,
                         MediaInfo = localTrack.FileTrackInfo.MediaInfo,
+                        Recording = BookRecording.CleanName(localTrack.Recording),
+                        Narrator = localTrack.Narrator,
                         EditionId = localTrack.Edition.Id,
                         Author = localTrack.Author,
                         Edition = localTrack.Edition
@@ -235,6 +248,11 @@ namespace NzbDrone.Core.MediaFiles.BookImport
                     }
                     else
                     {
+                        if (localTrack.ReplaceRecording)
+                        {
+                            oldFiles = _bookFileUpgrader.RemoveReplacedFiles(localTrack);
+                        }
+
                         // Delete existing files from the DB mapped to this path
                         var previousFile = _mediaFileService.GetFileWithPath(bookFile.Path);
 
@@ -357,6 +375,34 @@ namespace NzbDrone.Core.MediaFiles.BookImport
             }
 
             return importResults;
+        }
+
+        // Statistics, tags and folder names all follow the edition, so an additional recording joins the edition the
+        // book's other files are on rather than moving the book to whichever edition it happened to match best.
+        private void KeepRecordingsOnOneEdition(List<ImportDecision<LocalBook>> decisions)
+        {
+            var additional = decisions.Where(x => BookRecording.CleanName(x.Item.Recording) != null).ToList();
+
+            if (!additional.Any())
+            {
+                return;
+            }
+
+            var importedPaths = decisions.Select(x => x.Item.Path).ToList();
+            var editionId = _mediaFileService.GetFilesByBook(additional.First().Item.Book.Id)
+                .Where(x => !importedPaths.Contains(x.Path, PathEqualityComparer.Instance))
+                .OrderBy(x => BookRecording.CleanName(x.Recording) == null ? 0 : 1)
+                .Select(x => x.EditionId)
+                .FirstOrDefault();
+
+            var edition = editionId > 0 ?
+                _editionService.GetEdition(editionId) :
+                decisions.FirstOrDefault(x => BookRecording.CleanName(x.Item.Recording) == null)?.Item.Edition;
+
+            if (edition != null)
+            {
+                additional.ForEach(x => x.Item.Edition = edition);
+            }
         }
 
         private Author EnsureAuthorAdded(List<ImportDecision<LocalBook>> decisions, List<Author> addedAuthors)

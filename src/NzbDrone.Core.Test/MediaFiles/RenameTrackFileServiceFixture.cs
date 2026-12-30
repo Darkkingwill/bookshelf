@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Books;
@@ -106,6 +107,37 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             Mocker.GetMock<IMediaFileService>()
                   .Verify(v => v.Update(It.IsAny<BookFile>()), Times.Exactly(2));
+        }
+
+        private List<int> GivenRecordingsAndRename(string first, string second)
+        {
+            var partCounts = new List<int>();
+
+            _trackFiles[0].Recording = first;
+            _trackFiles[1].Recording = second;
+            _trackFiles[1].EditionId = _trackFiles[0].EditionId;
+
+            GivenTrackFiles();
+            Mocker.GetMock<IMoveBookFiles>()
+                  .Setup(s => s.MoveBookFile(It.IsAny<BookFile>(), _author))
+                  .Callback<BookFile, Author>((f, a) => partCounts.Add(f.PartCount));
+
+            Subject.Execute(new RenameFilesCommand(_author.Id, new List<int> { 1, 2 }));
+
+            return partCounts;
+        }
+
+        [Test]
+        public void should_not_count_two_recordings_as_two_parts()
+        {
+            GivenRecordingsAndRename(null, "Jane Doe").Should().Equal(1, 1);
+        }
+
+        [TestCase(null, null)]
+        [TestCase("Jane Doe", "jane doe")]
+        public void should_count_the_files_of_one_recording_as_parts(string first, string second)
+        {
+            GivenRecordingsAndRename(first, second).Should().Equal(2, 2);
         }
 
         [Test]

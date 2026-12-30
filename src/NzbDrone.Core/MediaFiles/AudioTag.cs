@@ -176,7 +176,8 @@ namespace NzbDrone.Core.MediaFiles
                             AudioBitrate = bitrate,
                             AudioChannels = acodec.AudioChannels,
                             AudioBits = file.Properties.BitsPerSample,
-                            AudioSampleRate = acodec.AudioSampleRate
+                            AudioSampleRate = acodec.AudioSampleRate,
+                            AudioDuration = (int)Duration.TotalSeconds
                         };
                     }
                 }
@@ -593,6 +594,7 @@ namespace NzbDrone.Core.MediaFiles
                 DiscCount = (int)tag.DiscCount,
                 Year = tag.Year,
                 Label = tag.Publisher,
+                Narrator = tag.Narrator,
                 TrackNumbers = new[] { (int)tag.Track },
                 Title = tag.Title,
                 CleanTitle = tag.Title?.CleanTrackTitle(),

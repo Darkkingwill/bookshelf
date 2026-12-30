@@ -1,0 +1,13 @@
+.recording {
+  composes: cell from '~Components/Table/Cells/TableRowCell.css';
+
+  min-width: 160px;
+}
+
+.name {
+  font-weight: bold;
+}
+
+.unknown {
+  color: var(--helpTextColor);
+}

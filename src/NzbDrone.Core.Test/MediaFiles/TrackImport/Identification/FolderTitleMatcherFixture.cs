@@ -18,6 +18,13 @@ namespace NzbDrone.Core.Test.MediaFiles.BookImport.Identification
             FolderTitleMatcher.GetFolderTitle(path).Should().Be(expected);
         }
 
+        [TestCase("/media/audiobooks/Stephen King/Pet Sematary {Michael C. Hall}/Pet Sematary.m4b", "Pet Sematary")]
+        [TestCase("/media/audiobooks/Neal Stephenson/The Baroque Cycle/7 - Currency {Jane Doe}/Currency.m4b", "Currency")]
+        public void should_take_the_book_folder_without_the_name_of_its_recording(string path, string expected)
+        {
+            FolderTitleMatcher.GetFolderTitle(path).Should().Be(expected);
+        }
+
         [TestCase("")]
         [TestCase(null)]
         [TestCase("file.m4b")]
